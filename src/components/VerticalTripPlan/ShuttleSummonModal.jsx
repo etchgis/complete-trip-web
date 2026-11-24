@@ -25,13 +25,43 @@ export const RIDE_REQUEST_TIMEOUT_MS = 20000;
 // whether the ride was created, which is the whole problem with it.
 const NO_ANSWER = Symbol('ride request did not answer');
 
+// A wait longer than this means the phone is closed for the day or month, so
+// the rider needs to call the office instead of trying again.
+const LONG_WAIT_SECONDS = 3600;
+
+// The two sentences the rides service sends with a 429 answer. The server only
+// writes English, so a Spanish rider gets the matching Spanish text instead.
+const SERVER_TOO_MANY_TRIES = {
+  'Too many tries. Please wait, then try again.': 'tripWizard.popUpServerWait',
+  'Too many tries. Please call the office to book your ride.': 'tripWizard.popUpServerCallOffice',
+};
+
+// The text for a 429 answer. The server writes its message for the rider, so an
+// English rider sees it as is. When there is no message, a wait of more than an
+// hour means the phone is closed for now, so the rider is told to call the office.
+const tooManyTriesMessage = (t, e, { language, officePhone } = {}) => {
+  const message = typeof e?.message === 'string' ? e.message.trim() : '';
+  if (message) {
+    if (language !== 'es') return message;
+    const key = SERVER_TOO_MANY_TRIES[message];
+    if (key) return t(key);
+  }
+  if (e.retryAfterSeconds > LONG_WAIT_SECONDS) {
+    return officePhone
+      ? t('tripWizard.popUpCallOfficePhone', { phone: officePhone })
+      : t('tripWizard.popUpCallOffice');
+  }
+  return t('tripWizard.popUpTooManyTries');
+};
+
 // What the rides service says when it refuses a booking. Anything else is
-// reported as an unknown failure rather than guessed at.
-export const requestErrorMessage = (t, e) => {
+// reported as an unknown failure rather than guessed at. `language` is the
+// rider's language and `officePhone` is the organization's phone number, if known.
+export const requestErrorMessage = (t, e, options) => {
   // A gate refusal carries text written for the rider, so it is shown as is.
   if (GATE_REFUSAL_CODES.includes(e?.code) && e.message) return e.message;
   // The rides service answers 429 when a phone or an address has made too many tries.
-  if (e?.status === 429) return t('tripWizard.popUpTooManyTries');
+  if (e?.status === 429) return tooManyTriesMessage(t, e, options);
   const message = typeof e === 'string' ? e : e?.message;
   return message === 'invalid pin' || message === 'user not found for this phone number'
     ? t('tripWizard.popUpError')
@@ -66,7 +96,7 @@ const ShuttleSummonModal = observer(({
   // slow booking happen on demand.
   requestTimeoutMs = RIDE_REQUEST_TIMEOUT_MS
 }) => {
-  const { ux, activeInput, setKeyboardActiveInput, setKeyboardInputValue, getKeyboardInputValue, onScreenKeyboardInput, setKeyboardType } = useStore().uiStore;
+  const { ux, ui, activeInput, setKeyboardActiveInput, setKeyboardInputValue, getKeyboardInputValue, onScreenKeyboardInput, setKeyboardType } = useStore().uiStore;
   const { trip } = useStore();
   const { t } = useTranslation();
   
@@ -259,7 +289,7 @@ const ShuttleSummonModal = observer(({
           }
           setUnconfirmed(null);
           intentKeyRef.current = null;
-          setError(requestErrorMessage(t, e));
+          setError(requestErrorMessage(t, e, { language: ui?.language, officePhone: getCurrentKioskConfig()?.officePhone }));
         }
       );
 
@@ -294,7 +324,7 @@ const ShuttleSummonModal = observer(({
         else {
           setUnconfirmed(null);
           intentKeyRef.current = null;
-          setError(requestErrorMessage(t, e));
+          setError(requestErrorMessage(t, e, { language: ui?.language, officePhone: getCurrentKioskConfig()?.officePhone }));
         }
       } finally {
         clearTimeout(timer);

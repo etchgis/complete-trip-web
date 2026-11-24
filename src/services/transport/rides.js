@@ -8,12 +8,14 @@ import config from '../../config';
 // because the key lets the server dedupe the retry. Any other answer is a
 // definitive refusal. A refusal from the service gate also carries its `code`.
 export class RideRequestError extends Error {
-  constructor(message, { status = null, retryable = false, code = null } = {}) {
+  constructor(message, { status = null, retryable = false, code = null, retryAfterSeconds = null } = {}) {
     super(message);
     this.name = 'RideRequestError';
     this.status = status;
     this.retryable = retryable;
     this.code = code;
+    // How many seconds the server says to wait. Set on a 429 answer.
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -84,8 +86,17 @@ const rides = {
         });
       }
       const json = await response.json().catch(() => null);
+      // A 429 says how long to wait in its body, and in the Retry-After header.
+      let retryAfterSeconds = null;
+      if (response.status === 429) {
+        const fromBody = Number(json?.error?.retryAfterSeconds);
+        const fromHeader = Number(response.headers?.get?.('Retry-After'));
+        if (Number.isFinite(fromBody) && json?.error?.retryAfterSeconds != null) retryAfterSeconds = fromBody;
+        else if (Number.isFinite(fromHeader) && response.headers?.get?.('Retry-After')) retryAfterSeconds = fromHeader;
+      }
       throw new RideRequestError(json?.message || json?.error?.message, {
         status: response.status,
+        retryAfterSeconds,
       });
     }).catch((err) => {
       // A definitive refusal is passed through unchanged. Anything else is a

@@ -812,6 +812,10 @@ export default function genLocales() {
         popUpError: "You must provide a valid PIN and phone number.",
         popUpUnknownError: "An unknown error occurred. Please try again.",
         popUpTooManyTries: "Too many tries. Please wait and try again later.",
+        popUpCallOffice: "Too many tries. Please call the office to book your ride.",
+        popUpCallOfficePhone: "Too many tries. Please call the office at %{phone} to book your ride.",
+        popUpServerWait: "Too many tries. Please wait, then try again.",
+        popUpServerCallOffice: "Too many tries. Please call the office to book your ride.",
         rideUnconfirmed:
           "We couldn't confirm your ride was booked. Please check before trying again.",
         rideProcessing:
@@ -885,6 +889,10 @@ export default function genLocales() {
         popUpError: "Debe proporcionar un PIN válido y un número de teléfono.", //✅
         popUpUnknownError: "Un error desconocido ocurrió. Inténtalo de nuevo.", //✅
         popUpTooManyTries: "Demasiados intentos. Espera un poco e inténtalo de nuevo más tarde.",
+        popUpCallOffice: "Demasiados intentos. Llama a la oficina para reservar tu viaje.",
+        popUpCallOfficePhone: "Demasiados intentos. Llama a la oficina al %{phone} para reservar tu viaje.",
+        popUpServerWait: "Demasiados intentos. Espera un poco e inténtalo de nuevo.",
+        popUpServerCallOffice: "Demasiados intentos. Llama a la oficina para reservar tu viaje.",
         rideUnconfirmed:
           'No pudimos confirmar que tu viaje fue reservado. Por favor verifica antes de intentarlo de nuevo.',
         rideProcessing:

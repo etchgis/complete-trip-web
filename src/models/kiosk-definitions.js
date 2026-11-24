@@ -134,6 +134,7 @@ export const getCurrentKioskConfig = () => {
   const urlDescription = queryParams.get('description');
   const urlPickupDescription = queryParams.get('pickupDescription');
   const urlPickupAddress = queryParams.get('pickupAddress');
+  const urlOfficePhone = queryParams.get('officePhone');
   const urlShowShuttle = queryParams.get('showShuttle');
   const urlShowPublicTransit = queryParams.get('showPublicTransit');
 
@@ -186,6 +187,9 @@ export const getCurrentKioskConfig = () => {
   if (urlDescription) config.description = urlDescription;
   if (urlPickupDescription) config.pickupDescription = urlPickupDescription;
   if (urlPickupAddress) config.pickupAddress = urlPickupAddress;
+  // The office phone shown to a rider whose phone is locked. A kiosk definition
+  // may also set officePhone.
+  if (urlOfficePhone) config.officePhone = urlOfficePhone;
   if (urlShowShuttle !== null) {
     config.showShuttle = urlShowShuttle === 'true';
   }
