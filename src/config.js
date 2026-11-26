@@ -63,7 +63,7 @@ const API = {
     streamsocket: 'wss://{org}.etch.app/services',
     otp: 'https://ctp-otp.etch.app/otp/routers/default/plan',
     otpGraphQL: 'https://ctp-otp.etch.app/otp/gtfs/v1',
-    geocode: 'https://mmapi.etch.app/geocode',
+    geocode: 'https://api.etch.app/placesearch/mmapi/geocode',
     assistant: {
       // Comment out the next line when not developing the assistant locally
       // url: 'http://localhost:3000/local/v3/chat',
@@ -123,7 +123,7 @@ const API = {
     streamsocket: 'wss://{org}.etch.app/services',
     otp: 'https://ctp-otp.etch.app/otp/routers/default/plan',
     otpGraphQL: 'https://ctp-otp.etch.app/otp/gtfs/v1',
-    geocode: 'https://mmapi.etch.app/geocode',
+    geocode: 'https://api.etch.app/placesearch/mmapi/geocode',
     assistant: {
       // Comment out the next line when not developing the assistant locally
       // url: 'http://localhost:3000/local/v3/chat',
@@ -185,7 +185,7 @@ const API = {
     streamsocket: 'wss://{org}.etch.app/services',
     otp: 'https://ctp-otp.etch.app/otp/routers/default/plan',
     otpGraphQL: 'https://ctp-otp.etch.app/otp/gtfs/v1',
-    geocode: 'https://mmapi.etch.app/geocode',
+    geocode: 'https://api.etch.app/placesearch/mmapi/geocode',
     assistant: {
       url: 'https://lambda.etch.app/assistant/v3/chat',
       xApiKey: 'IYaw4ePgA137U741zVZnY56itMez14sh6Jw7kzrg',
