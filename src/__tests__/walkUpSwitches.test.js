@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import kioskDefinitions from '../models/kiosk-definitions';
-import { isWalkUpAvailable } from '../models/kiosk-walkup';
+import { getKioskDeviceCredential, isWalkUpAvailable } from '../models/kiosk-walkup';
 import {
   DEMO_CLOSED_TEXT,
   DEMO_NO_DRIVER_TEXT,
@@ -36,6 +36,18 @@ describe('isWalkUpAvailable', () => {
 
   test('the demo turns it on for any kiosk', () => {
     expect(isWalkUpAvailable(kioskDefinitions.summerbest, { ...off, demo: true })).toBe(true);
+  });
+
+  test('unavailable browser storage leaves the kiosk on the PIN path', () => {
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage unavailable');
+    });
+    try {
+      expect(getKioskDeviceCredential()).toBeNull();
+      expect(isWalkUpAvailable(tops, { enabledInBuild: true, demo: false })).toBe(false);
+    } finally {
+      getItem.mockRestore();
+    }
   });
 });
 

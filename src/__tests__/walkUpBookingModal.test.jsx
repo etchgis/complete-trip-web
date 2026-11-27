@@ -410,6 +410,28 @@ describe('idle', () => {
     expect(onClose).toHaveBeenCalled();
     expect(store.uiStore.getKeyboardInputValue('walkUpFirst')).toBe('');
   });
+
+  test('closing after entering email clears every field on reopening', () => {
+    const view = renderModal();
+    goToNameScreen();
+    fillName();
+    click('Next');
+    type('Email (you can leave this blank)', 'ana@example.com');
+    click('Close');
+    for (const name of ['walkUpFirst', 'walkUpLast', 'walkUpPhone', 'walkUpEmail']) {
+      expect(store.uiStore.getKeyboardInputValue(name)).toBe('');
+    }
+    view.rerender(<div />);
+    cleanup();
+    renderModal();
+    goToNameScreen();
+    for (const label of ['First name', 'Last name', 'Phone number']) {
+      expect(screen.getByLabelText(label).value).toBe('');
+    }
+    fillName();
+    click('Next');
+    expect(screen.getByLabelText('Email (you can leave this blank)').value).toBe('');
+  });
 });
 
 describe('booking key and leftovers', () => {
