@@ -260,6 +260,33 @@ describe('check screen', () => {
 });
 
 describe('summoning the shuttle', () => {
+  test('trims a supplied email in the request', async () => {
+    requestWalkUp.mockResolvedValue({ id: 'r1' });
+    renderModal();
+    goToNameScreen();
+    fillName();
+    click('Next');
+    type(/Email/, '  ana@example.com  ');
+    click('Next');
+    click('Summon Shuttle');
+    await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(1));
+    expect(requestWalkUp.mock.calls[0][0].email).toBe('ana@example.com');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith({ hasEmail: true }));
+  });
+
+  test('skipping after entering an email clears it from the request', async () => {
+    requestWalkUp.mockResolvedValue({ id: 'r1' });
+    renderModal();
+    goToNameScreen();
+    fillName();
+    click('Next');
+    type(/Email/, 'ana@example.com');
+    click('No thanks');
+    click('Summon Shuttle');
+    await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(1));
+    expect(requestWalkUp.mock.calls[0][0].email).toBeUndefined();
+  });
+
   test('success reports whether an email was given', async () => {
     requestWalkUp.mockResolvedValue({ id: 'r1' });
     renderModal();

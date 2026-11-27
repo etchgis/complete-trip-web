@@ -4,17 +4,26 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import rides from '../services/transport/rides';
 import config from '../config';
 
-const call = () =>
+const call = (email = '') =>
   rides.requestWalkUp({
     firstName: 'Ana',
     lastName: 'Diaz',
     phone: '+17165550123',
-    email: '',
+    email,
     dropoff: { title: 'x' },
     passengers: 1,
     language: 'en',
     idempotencyKey: 'key-1',
   });
+
+const bookingPayload = {
+  firstName: 'Ana',
+  lastName: 'Diaz',
+  phone: '+17165550123',
+  dropoff: { title: 'x' },
+  passengers: 1,
+  language: 'en',
+};
 
 const reply = (status, body) => vi.fn().mockResolvedValue({ status, json: async () => body });
 
@@ -33,7 +42,24 @@ describe('rides.requestWalkUp', () => {
     expect(url).toBe(`${config.SERVICES.rides.url}/kiosk/request`);
     expect(init.headers.Authorization).toBe('Bearer cred-abc');
     expect(init.headers['Idempotency-Key']).toBe('key-1');
-    expect(JSON.parse(init.body).email).toBeUndefined();
+    expect(JSON.parse(init.body)).toEqual(bookingPayload);
+  });
+
+  test('serializes a supplied email in the request body', async () => {
+    const fetchSpy = reply(200, { id: 'r1' });
+    vi.stubGlobal('fetch', fetchSpy);
+    await call('ana@example.com');
+    expect(JSON.parse(fetchSpy.mock.calls[0][1].body)).toEqual({
+      ...bookingPayload,
+      email: 'ana@example.com',
+    });
+  });
+
+  test('omits email from the request body when it is undefined', async () => {
+    const fetchSpy = reply(200, { id: 'r1' });
+    vi.stubGlobal('fetch', fetchSpy);
+    await rides.requestWalkUp({ firstName: 'Ana', phone: '+17165550123' });
+    expect(JSON.parse(fetchSpy.mock.calls[0][1].body)).not.toHaveProperty('email');
   });
 
   test('429 maps to TRY_LATER and 401 to DEVICE_NOT_TRUSTED', async () => {
