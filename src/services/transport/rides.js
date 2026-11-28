@@ -119,6 +119,9 @@ const rides = {
       if (response.status === 200) return response.json();
       if (response.status === 409) {
         const refusal = await response.json().catch(() => null);
+        if (refusal?.code === 'KEY_REUSED') {
+          throw new RideRequestError(refusal.message, { status: 409, code: refusal.code });
+        }
         if (GATE_REFUSAL_CODES.includes(refusal?.code)) {
           throw new RideRequestError(refusal.message, { status: 409, code: refusal.code });
         }
@@ -136,7 +139,7 @@ const rides = {
         throw new RideRequestError('ride request failed', { status: response.status, retryable: true });
       }
       const json = await response.json().catch(() => null);
-      throw new RideRequestError(json?.message || json?.error?.message, { status: response.status });
+      throw new RideRequestError(json?.message || json?.error?.message, { status: response.status, code: json?.code });
     }).catch((err) => {
       if (err instanceof RideRequestError) throw err;
       throw new RideRequestError(err?.message, { retryable: true });

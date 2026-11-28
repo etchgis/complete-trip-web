@@ -24,18 +24,19 @@ export const WALKUP_REQUEST_TIMEOUT_MS = 20000;
 
 const NO_ANSWER = Symbol('walk-up request did not answer');
 
-// How long a booking key is reused for the same rider and trip.
+// How long a booking key can be retried for the same rider and trip.
 export const BOOKING_KEY_MAX_AGE_MS = 10 * 60 * 1000;
+export const BOOKING_KEY_LIMIT = 100;
 
-// The key of the last booking whose outcome is not known. It lives outside the
+// Keys for bookings whose outcomes are not known. They live outside the
 // form on purpose: closing or idling the form wipes what was typed, but a rider
 // who comes back and books the same trip must still get the same key, or a ride
 // that was booked but never confirmed would be booked a second time. It holds a
 // one-way digest of the details, never the name or the phone number.
-let pendingBooking = null;
+const pendingBookings = new Map();
 
 export const clearPendingBooking = () => {
-  pendingBooking = null;
+  pendingBookings.clear();
 };
 
 // A small one-way digest (cyrb53). It is not for security; it only lets us tell
@@ -173,8 +174,9 @@ const WalkUpBookingModal = observer(({
   const headingRef = useRef(null);
   const fieldRefs = { first: useRef(null), last: useRef(null), phone: useRef(null), email: useRef(null) };
   const sessionRef = useRef(0);
+  const attemptRef = useRef(0);
   const dialogRef = useRef(null);
-  const sendingRef = useRef(false);
+  const sendingRef = useRef(null);
   const idleTimerRef = useRef(null);
 
   const usesKeyboardStore = ux === 'kiosk' && !kioskHasOwnKeyboard;
@@ -188,6 +190,7 @@ const WalkUpBookingModal = observer(({
 
   const reset = () => {
     sessionRef.current += 1;
+    sendingRef.current = null;
     setStep('choose');
     setValues(EMPTY);
     setErrors({});
@@ -209,6 +212,7 @@ const WalkUpBookingModal = observer(({
   useEffect(() => {
     if (isOpen) reset();
     else setKeyboardType('default');
+    return () => { sessionRef.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
@@ -372,21 +376,26 @@ const WalkUpBookingModal = observer(({
     if (checkEmail()) goCheck();
   };
 
-  // The booking key is dropped only when the server definitely refused the
-  // ride. Any other failure may have booked it, so the key stays for a retry.
+  // Clear only the entry for this key after a confirmed outcome.
+  const clearSubmittedBooking = key => {
+    for (const [sig, booking] of pendingBookings) {
+      if (booking.key === key) pendingBookings.delete(sig);
+    }
+  };
+
   const showFailure = e => {
     setRetryAnyway(false);
     setNotice(null);
-    if (GATE_REFUSAL_CODES.includes(e?.code) && e.message) {
-      clearPendingBooking();
+    if (e?.code === 'KEY_REUSED') {
+      setProblem('keyReused');
+      setStep('problem');
+    } else if (GATE_REFUSAL_CODES.includes(e?.code) && e.message) {
       setGateText(e.message);
       setStep('gate');
     } else if (e?.status === 429 || e?.code === 'TRY_LATER') {
-      clearPendingBooking();
       setProblem('wait');
       setStep('problem');
     } else if (e?.status === 400) {
-      clearPendingBooking();
       setProblem('couldNot');
       setStep('problem');
     } else {
@@ -395,9 +404,10 @@ const WalkUpBookingModal = observer(({
     }
   };
 
-  const finishBooked = () => {
+  const finishBooked = booking => {
+    booking.acknowledged = true;
+    if (booking.inFlight === 0 && !booking.blocked) clearSubmittedBooking(booking.key);
     const hasEmail = Boolean(values.email.trim());
-    clearPendingBooking();
     reset();
     setKeyboardType('default');
     onSuccess({ hasEmail });
@@ -405,17 +415,20 @@ const WalkUpBookingModal = observer(({
 
   const callShuttle = async () => {
     if (sendingRef.current) return;
-    sendingRef.current = true;
+    const lock = {};
+    sendingRef.current = lock;
     const email = values.email.trim();
     const phone = `+1${phoneDigits(values.phone)}`;
     const session = sessionRef.current;
+    const attempt = ++attemptRef.current;
+    const isCurrentAttempt = () => sessionRef.current === session && attemptRef.current === attempt;
     setNotice(null);
     setStep('calling');
     try {
       // The rider may have spent minutes on this form, so the hours are
       // checked again, and only a clear "running" lets the ride through.
       const verdict = await checkServiceAvailability(config.HDS_SERVICE_ID);
-      if (sessionRef.current !== session) return;
+      if (!isCurrentAttempt()) return;
       if (verdict !== 'available') {
         setStep('check');
         setNotice(t(verdict === 'unavailable' ? 'routeList.shuttleNotAvailableTimeFrame' : 'tripWizard.shuttleUnconfirmed'));
@@ -427,6 +440,7 @@ const WalkUpBookingModal = observer(({
         title: destination.title,
         address: destination.address,
         coordinates: [destination.point.lng, destination.point.lat],
+        ...(typeof destination.stopId === 'string' ? { stopId: destination.stopId } : {}),
       };
       const language = ui?.language || 'en';
       const request = {
@@ -438,29 +452,85 @@ const WalkUpBookingModal = observer(({
         passengers: 1,
         language,
       };
-      // One key per booking. A retry of the same booking reuses it; a change to
-      // who or where is a different booking and gets a new one.
+      // An unresolved request may belong to this rider even if details changed.
+      // Do not send different details until the earlier outcome is resolved.
       const sig = digest(JSON.stringify([
         request.firstName, request.lastName, request.phone, request.dropoff,
+        request.passengers,
       ]));
       const now = Date.now();
-      if (!pendingBooking || pendingBooking.sig !== sig || now - pendingBooking.ts > BOOKING_KEY_MAX_AGE_MS) {
-        pendingBooking = { sig, key: uuidv4(), ts: now };
+      let pendingBooking = pendingBookings.get(sig);
+      if (!pendingBooking) {
+        // A booking that is still unresolved may belong to this rider, so
+        // different details wait for it. One that was confirmed, or is past
+        // the retry window, no longer holds the tablet.
+        const holdsTablet = booking => !booking.completed && now - booking.ts <= BOOKING_KEY_MAX_AGE_MS;
+        if ([...pendingBookings.values()].some(holdsTablet)) {
+          setProblem('keyReused');
+          setStep('problem');
+          return;
+        }
+        // Never evict an unresolved booking to make room for another.
+        if (pendingBookings.size >= BOOKING_KEY_LIMIT) {
+          setProblem('keyReused');
+          setStep('problem');
+          return;
+        }
+        pendingBooking = { key: uuidv4(), ts: now, language: request.language, emailDigest: digest(email), inFlight: 0 };
+        pendingBookings.set(sig, pendingBooking);
       }
+      if (pendingBooking.blocked || pendingBooking.emailDigest !== digest(email)) {
+        setProblem('keyReused');
+        setStep('problem');
+        return;
+      }
+      if (pendingBooking.completed) {
+        finishBooked(pendingBooking);
+        return;
+      }
+      if (now - pendingBooking.ts > BOOKING_KEY_MAX_AGE_MS) {
+        setProblem('keyReused');
+        setStep('problem');
+        return;
+      }
+      // Keep the original request language when reusing a key.
+      request.language = pendingBooking.language;
       request.idempotencyKey = pendingBooking.key;
 
       let timedOut = false;
       let timer;
+      const wasUncertain = Boolean(pendingBooking.uncertain);
+      pendingBooking.uncertain = true;
+      pendingBooking.inFlight += 1;
       const requested = rides.requestWalkUp(request);
+      // Reconcile the key even if the form was closed or changed. A success
+      // waits for acknowledgment and other requests before releasing the entry.
+      requested.then(
+        () => { pendingBooking.completed = true; },
+        e => {
+          if (e?.code === 'KEY_REUSED') pendingBooking.blocked = true;
+          else if (e?.retryable) pendingBooking.lost = true;
+          // Another request on this key may have booked if its answer was lost.
+          else if (!wasUncertain && !timedOut && !pendingBooking.lost && pendingBooking.inFlight === 1 &&
+            (GATE_REFUSAL_CODES.includes(e?.code) || e?.status === 429 || e?.code === 'TRY_LATER' || e?.status === 400)) {
+            clearSubmittedBooking(request.idempotencyKey);
+          }
+        }
+      ).then(() => {
+        pendingBooking.inFlight -= 1;
+        if (pendingBooking.acknowledged && pendingBooking.inFlight === 0 && !pendingBooking.blocked) {
+          clearSubmittedBooking(request.idempotencyKey);
+        }
+      });
       // A reply that comes after we stopped waiting still says what became of
       // the ride.
       requested.then(
         () => {
-          if (!timedOut || sessionRef.current !== session) return;
-          finishBooked();
+          if (!timedOut || !isCurrentAttempt()) return;
+          finishBooked(pendingBooking);
         },
         e => {
-          if (!timedOut || sessionRef.current !== session) return;
+          if (!timedOut || !isCurrentAttempt()) return;
           if (e?.retryable) {
             setNotice(t('walkUp.stillBooking'));
             return;
@@ -475,16 +545,21 @@ const WalkUpBookingModal = observer(({
             timer = setTimeout(() => reject(NO_ANSWER), timeoutMs);
           }),
         ]);
-        if (sessionRef.current !== session) return;
-        finishBooked();
+        if (!isCurrentAttempt()) return;
+        finishBooked(pendingBooking);
       } catch (e) {
-        if (sessionRef.current !== session) return;
         if (e === NO_ANSWER) {
           timedOut = true;
+          pendingBooking.lost = true;
+        }
+        if (!isCurrentAttempt()) return;
+        if (e === NO_ANSWER) {
+          pendingBooking.uncertain = true;
           setRetryAnyway(true);
           setNotice(t('walkUp.noAnswer'));
           setStep('check');
         } else if (e?.retryable) {
+          pendingBooking.uncertain = true;
           setRetryAnyway(true);
           setNotice(t('walkUp.stillBooking'));
           setStep('check');
@@ -495,7 +570,7 @@ const WalkUpBookingModal = observer(({
         clearTimeout(timer);
       }
     } finally {
-      sendingRef.current = false;
+      if (sendingRef.current === lock) sendingRef.current = null;
     }
   };
 
@@ -555,7 +630,7 @@ const WalkUpBookingModal = observer(({
     check: t('walkUp.checkTitle'),
     calling: t('walkUp.checkTitle'),
     gate: t('walkUp.cannotComeTitle'),
-    problem: t(`walkUp.${{ couldNot: 'couldNotBookTitle', wait: 'waitTitle', error: 'errorTitle' }[problem]}`),
+    problem: t(`walkUp.${{ couldNot: 'couldNotBookTitle', wait: 'waitTitle', error: 'errorTitle', keyReused: 'keyReusedTitle' }[problem]}`),
   };
 
   const heading = (
@@ -660,7 +735,7 @@ const WalkUpBookingModal = observer(({
               <ActionButton primary onClick={callShuttle} isDisabled={calling} isLoading={calling} data-test-id="walkup-call">
                 {retryAnyway ? t('tripWizard.summonShuttleRetry') : t('walkUp.callShuttle')}
               </ActionButton>
-              <ActionButton onClick={() => { setNotice(null); setStep('name'); }} isDisabled={calling} data-test-id="walkup-change">
+              <ActionButton onClick={() => { attemptRef.current += 1; setNotice(null); setStep('name'); }} isDisabled={calling} data-test-id="walkup-change">
                 {t('walkUp.changeSomething')}
               </ActionButton>
             </VStack>
@@ -679,13 +754,13 @@ const WalkUpBookingModal = observer(({
           </Box>
         );
       case 'problem': {
-        const text = { couldNot: 'couldNotBookText', wait: 'waitText', error: 'errorText' }[problem];
+        const text = { couldNot: 'couldNotBookText', wait: 'waitText', error: 'errorText', keyReused: 'keyReusedText' }[problem];
         return (
           <Box w="100%">
             {heading}
             <Box role="alert" mb={sz.gap + 2}>
               <Text fontSize={sz.body}>{t(`walkUp.${text}`)}</Text>
-              {problem === 'couldNot' && helpPhone?.display && (
+              {(problem === 'couldNot' || problem === 'keyReused') && helpPhone?.display && (
                 <Text fontSize={sz.body} mt={sz.big ? 5 : 3}>
                   {t('walkUp.helpPhone')}{' '}
                   <Link
@@ -705,7 +780,7 @@ const WalkUpBookingModal = observer(({
               )}
             </Box>
             <VStack spacing={sz.gap} w="100%">
-              {problem !== 'wait' && (
+              {problem !== 'wait' && problem !== 'keyReused' && (
                 <ActionButton primary onClick={() => (problem === 'couldNot' ? setStep('name') : goCheck())} data-test-id="walkup-try-again">
                   {t('walkUp.tryAgain')}
                 </ActionButton>

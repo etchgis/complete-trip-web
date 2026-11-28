@@ -6,7 +6,7 @@ import { ChakraProvider } from '@chakra-ui/react';
 import UIStore from '../context/UIStore';
 import { StoreProvider } from '../context/RootStore';
 import config from '../config';
-import WalkUpBookingModal, { WALKUP_IDLE_MS, clearPendingBooking } from '../components/VerticalTripPlan/WalkUpBookingModal';
+import WalkUpBookingModal, { BOOKING_KEY_MAX_AGE_MS, WALKUP_IDLE_MS, clearPendingBooking } from '../components/VerticalTripPlan/WalkUpBookingModal';
 import { RideRequestError } from '../services/transport/rideRequestError';
 
 const requestWalkUp = vi.fn();
@@ -474,6 +474,200 @@ describe('idle', () => {
 });
 
 describe('booking key and leftovers', () => {
+
+  const mountedModal = isOpen => (
+    <ChakraProvider><StoreProvider store={store}>
+      <WalkUpBookingModal isOpen={isOpen} onClose={onClose} onSuccess={onSuccess} onChoosePin={onChoosePin} requestTimeoutMs={5000} />
+    </StoreProvider></ChakraProvider>
+  );
+
+  test.each(['availability', 'booking'])('reopening releases the %s lock without stale cleanup unlocking a new attempt', async stage => {
+    let finishOld;
+    let finishNew;
+    if (stage === 'availability') verdict.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }));
+    else requestWalkUp.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }));
+    requestWalkUp.mockImplementation(() => new Promise(resolve => { finishNew = resolve; }));
+    const view = render(mountedModal(true));
+    goToCheck();
+    click('Summon Shuttle');
+    await waitFor(() => expect(stage === 'availability' ? verdict : requestWalkUp).toHaveBeenCalledTimes(1));
+    view.rerender(mountedModal(false));
+    view.rerender(mountedModal(true));
+    goToCheck();
+    click('Summon Shuttle');
+    await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(stage === 'availability' ? 1 : 2));
+    await act(async () => finishOld(stage === 'availability' ? 'available' : { id: 'old' }));
+    expect(screen.getByText('Summoning the shuttle...')).toBeTruthy();
+    expect(requestWalkUp).toHaveBeenCalledTimes(stage === 'availability' ? 1 : 2);
+    await act(async () => finishNew({ id: 'new' }));
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    new RideRequestError('refused', { status: 400 }),
+    new RideRequestError('closed', { code: 'SERVICE_CLOSED' }),
+    new RideRequestError('wait', { status: 429 }),
+  ])('a refusal after close releases its key', async refusal => {
+    let rejectOld;
+    requestWalkUp.mockImplementationOnce(() => new Promise((resolve, reject) => { rejectOld = reject; }))
+      .mockResolvedValueOnce({ id: 'new' });
+    const view = render(mountedModal(true));
+    goToCheck();
+    click('Summon Shuttle');
+    await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(1));
+    view.rerender(mountedModal(false));
+    await act(async () => rejectOld(refusal));
+    view.rerender(mountedModal(true));
+    goToCheck();
+    click('Summon Shuttle');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(requestWalkUp.mock.calls[1][0].idempotencyKey).not.toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
+  });
+
+  test('a ride confirmed after the form closed does not block the next rider', async () => {
+    let finishOld;
+    requestWalkUp.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }))
+      .mockResolvedValueOnce({ id: 'next' });
+    const view = render(mountedModal(true));
+    goToCheck();
+    click('Summon Shuttle');
+    await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(1));
+    view.rerender(mountedModal(false));
+    await act(async () => finishOld({ id: 'old' }));
+    view.rerender(mountedModal(true));
+    goToNameScreen();
+    fillName();
+    type('First name', 'Bea');
+    click('Next');
+    click('No thanks');
+    click('Summon Shuttle');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(requestWalkUp).toHaveBeenCalledTimes(2);
+    expect(requestWalkUp.mock.calls[1][0].idempotencyKey).not.toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
+  });
+
+  test('different details are sent once the retry window of an unanswered booking has passed', async () => {
+    requestWalkUp.mockRejectedValueOnce(new RideRequestError('uncertain', { status: 503, retryable: true }))
+      .mockResolvedValueOnce({ id: 'next' });
+    renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByText(/still being booked/);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now + BOOKING_KEY_MAX_AGE_MS + 1);
+    try {
+      click('Change something');
+      type('First name', 'Bea');
+      click('Next');
+      click('No thanks');
+      click('Try again anyway');
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+      expect(requestWalkUp.mock.calls[1][0].idempotencyKey).not.toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test('a refusal does not release a key whose other request lost its answer', async () => {
+    let rejectOld;
+    requestWalkUp.mockImplementationOnce(() => new Promise((resolve, reject) => { rejectOld = reject; }))
+      .mockRejectedValueOnce(new RideRequestError('uncertain', { status: 503, retryable: true }))
+      .mockResolvedValueOnce({ id: 'r1' });
+    const view = render(mountedModal(true));
+    goToCheck();
+    click('Summon Shuttle');
+    await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(1));
+    view.rerender(mountedModal(false));
+    view.rerender(mountedModal(true));
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByText(/still being booked/);
+    await act(async () => rejectOld(new RideRequestError('refused', { status: 400 })));
+    view.rerender(mountedModal(false));
+    view.rerender(mountedModal(true));
+    goToCheck();
+    click('Summon Shuttle');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(requestWalkUp.mock.calls[2][0].idempotencyKey).toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
+  });
+
+  test('a refusal after a closed request times out keeps the original key', async () => {
+    let rejectOld;
+    requestWalkUp.mockImplementationOnce(() => new Promise((resolve, reject) => { rejectOld = reject; }))
+      .mockResolvedValueOnce({ id: 'retry' });
+    const view = renderModal({ requestTimeoutMs: 30 });
+    goToCheck();
+    click('Summon Shuttle');
+    await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(1));
+    click('Close');
+    await new Promise(resolve => setTimeout(resolve, 60));
+    await act(async () => rejectOld(new RideRequestError('refused', { status: 400 })));
+    view.unmount();
+    renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(requestWalkUp.mock.calls[1][0].idempotencyKey).toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
+  });
+
+  test.each([['First name', 'Bea'], ['Last name', 'Perez'], ['Phone number', '7165559999']])(
+    'changing %s after close and reopen cannot send a second request', async (label, value) => {
+      requestWalkUp.mockRejectedValue(new RideRequestError('uncertain', { status: 503, retryable: true }));
+      const view = render(mountedModal(true));
+      goToCheck();
+      click('Summon Shuttle');
+      await screen.findByText(/still being booked/);
+      view.rerender(mountedModal(false));
+      view.rerender(mountedModal(true));
+      goToNameScreen();
+      fillName();
+      type(label, value);
+      click('Next');
+      click('No thanks');
+      click('Summon Shuttle');
+      await screen.findByRole('heading', { name: 'We could not confirm your ride' });
+      expect(requestWalkUp).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  test('closing an in-flight request and a refused retry keeps the original key', async () => {
+    requestWalkUp.mockImplementationOnce(() => new Promise(() => {}))
+      .mockRejectedValueOnce(new RideRequestError('refused', { status: 400 }))
+      .mockRejectedValue(new RideRequestError('uncertain', { status: 503, retryable: true }));
+    const view = renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(1));
+    click('Close');
+    view.unmount();
+    renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByRole('heading', { name: 'We could not book this ride' });
+    click('Try again');
+    click('Next');
+    click('No thanks');
+    click('Summon Shuttle');
+    await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(3));
+    expect(requestWalkUp.mock.calls[2][0].idempotencyKey).toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
+  });
+
+  test('a stale KEY_REUSED blocks the matching booking after reopening', async () => {
+    let rejectOld;
+    requestWalkUp.mockImplementationOnce(() => new Promise((resolve, reject) => { rejectOld = reject; }));
+    const view = renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(1));
+    view.unmount();
+    await act(async () => rejectOld(new RideRequestError('reused', { status: 422, code: 'KEY_REUSED' })));
+    renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByRole('heading', { name: 'We could not confirm your ride' });
+    expect(requestWalkUp).toHaveBeenCalledTimes(1);
+  });
+
   test('close and reopen after no answer reuses the key for the same details', async () => {
     requestWalkUp.mockImplementationOnce(() => new Promise(() => {})).mockResolvedValueOnce({ id: 'r1' });
     const view = renderModal({ requestTimeoutMs: 30 });
@@ -490,19 +684,206 @@ describe('booking key and leftovers', () => {
     expect(requestWalkUp.mock.calls[1][0].idempotencyKey).toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
   });
 
-  test('different details get a new key', async () => {
-    requestWalkUp.mockRejectedValue(new RideRequestError('boom', { status: 503, retryable: true }));
+  test('a different rider can book after the first booking is confirmed', async () => {
+    requestWalkUp.mockResolvedValue({ id: 'ride' });
+    renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    goToNameScreen();
+    fillName();
+    type('First name', 'Bea');
+    click('Next');
+    click('No thanks');
+    click('Summon Shuttle');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(2));
+    expect(requestWalkUp.mock.calls[1][0].idempotencyKey).not.toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
+  });
+
+  test.each(['success', 'refusal', 'retryable failure'])('a late %s cannot interrupt editing after a timeout', async outcome => {
+    let settleOld;
+    requestWalkUp
+      .mockImplementationOnce(() => new Promise((resolve, reject) => { settleOld = outcome === 'success' ? resolve : reject; }))
+      .mockResolvedValueOnce({ id: 'retry' });
+    renderModal({ requestTimeoutMs: 30 });
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByText(/could not confirm your ride/);
+    click('Change something');
+    await act(async () => {
+      settleOld(outcome === 'success' ? { id: 'old' } : new RideRequestError('old', { status: outcome === 'refusal' ? 400 : 503, retryable: outcome === 'retryable failure' }));
+    });
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('First name').value).toBe('Ana');
+    click('Next');
+    click('No thanks');
+    click(/Try again anyway|Summon Shuttle/);
+    if (outcome === 'success') {
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+      expect(requestWalkUp).toHaveBeenCalledTimes(1);
+    } else {
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+      expect(requestWalkUp.mock.calls[1][0]).toEqual(requestWalkUp.mock.calls[0][0]);
+    }
+  });
+
+  test.each(['success', 'refusal', 'retryable failure'])('a late %s cannot take over a newer attempt', async outcome => {
+    let settleOld;
+    let settleNew;
+    requestWalkUp
+      .mockImplementationOnce(() => new Promise((resolve, reject) => { settleOld = outcome === 'success' ? resolve : reject; }))
+      .mockImplementationOnce(() => new Promise(resolve => { settleNew = resolve; }));
+    renderModal({ requestTimeoutMs: 100 });
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByText(/could not confirm your ride/);
+    click('Try again anyway');
+    await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(2));
+    expect(requestWalkUp.mock.calls[1][0]).toEqual(requestWalkUp.mock.calls[0][0]);
+    await act(async () => {
+      settleOld(outcome === 'success' ? { id: 'old' } : new RideRequestError('old', { status: outcome === 'refusal' ? 400 : 503, retryable: outcome === 'retryable failure' }));
+    });
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.getByText('Summoning the shuttle...')).toBeTruthy();
+    await act(async () => settleNew({ id: 'new' }));
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  test('changing destination after an uncertain request is blocked', async () => {
+    store.trip.request.destination.stopId = 'stop-1';
+    requestWalkUp.mockRejectedValue(new RideRequestError('uncertain', { status: 503, retryable: true }));
+    renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByText(/still being booked/);
+    expect(requestWalkUp.mock.calls[0][0].dropoff.stopId).toBe('stop-1');
+    store.trip.request.destination.stopId = 'stop-2';
+    click('Try again anyway');
+    await screen.findByRole('heading', { name: 'We could not confirm your ride' });
+    expect(requestWalkUp).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['First name', 'Bea'], ['Last name', 'Perez'], ['Phone number', '7165559999'],
+  ])('changing %s after an uncertain request is blocked', async (label, value) => {
+    requestWalkUp.mockRejectedValue(new RideRequestError('uncertain', { status: 503, retryable: true }));
     renderModal();
     goToCheck();
     click('Summon Shuttle');
     await screen.findByText(/still being booked/);
     click('Change something');
-    type('Last name', 'Perez');
+    type(label, value);
     click('Next');
     click('No thanks');
     click(/Try again anyway|Summon Shuttle/);
+    await screen.findByRole('heading', { name: 'We could not confirm your ride' });
+    expect(requestWalkUp).toHaveBeenCalledTimes(1);
+  });
+
+  test('changing the submitted email after a lost response is blocked', async () => {
+    requestWalkUp.mockImplementation(() => new Promise(() => {}));
+    renderModal({ requestTimeoutMs: 30 });
+    goToNameScreen();
+    fillName();
+    click('Next');
+    type('Email (you can leave this blank)', ' ana@example.com ');
+    click('Next');
+    click('Summon Shuttle');
+    await screen.findByText(/could not confirm your ride/);
+    click('Change something');
+    click('Next');
+    type('Email (you can leave this blank)', 'other@example.com');
+    click('Next');
+    click(/Try again anyway|Summon Shuttle/);
+    await screen.findByRole('heading', { name: 'We could not confirm your ride' });
+    expect(requestWalkUp.mock.calls[0][0].email).toBe('ana@example.com');
+    expect(requestWalkUp).toHaveBeenCalledTimes(1);
+  });
+
+  test('changing language after an uncertain response retries the identical request', async () => {
+    requestWalkUp.mockRejectedValue(new RideRequestError('boom', { status: 503, retryable: true }));
+    renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByText(/still being booked/);
+    act(() => { store.uiStore.ui = { ...store.uiStore.ui, language: 'es' }; });
+    click('Intentar de nuevo de todos modos');
     await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(2));
-    expect(requestWalkUp.mock.calls[1][0].idempotencyKey).not.toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
+    expect(requestWalkUp.mock.calls[0][0].language).toBe('en');
+    expect(requestWalkUp.mock.calls[1][0]).toEqual(requestWalkUp.mock.calls[0][0]);
+  });
+
+  test('KEY_REUSED blocks the same booking after starting over', async () => {
+    requestWalkUp.mockRejectedValue(new RideRequestError('x', { status: 422, code: 'KEY_REUSED' }));
+    renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByRole('heading', { name: 'We could not confirm your ride' });
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    click('Start over');
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByRole('heading', { name: 'We could not confirm your ride' });
+    expect(requestWalkUp).toHaveBeenCalledTimes(1);
+  });
+
+  test('an expired uncertain booking is not sent with a fresh key', async () => {
+    requestWalkUp.mockRejectedValue(new RideRequestError('uncertain', { status: 503, retryable: true }));
+    renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByText(/still being booked/);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now + BOOKING_KEY_MAX_AGE_MS + 1);
+    try {
+      click('Try again anyway');
+      await screen.findByRole('heading', { name: 'We could not confirm your ride' });
+      expect(requestWalkUp).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test.each(['late refusal', 'retry refusal'])('a timeout followed by a %s keeps the original key', async outcome => {
+    let rejectFirst;
+    requestWalkUp.mockImplementationOnce(() => new Promise((resolve, reject) => { rejectFirst = reject; }));
+    if (outcome === 'retry refusal') requestWalkUp.mockRejectedValueOnce(new RideRequestError('refused', { status: 400 }));
+    requestWalkUp.mockResolvedValue({ id: 'r1' });
+    renderModal({ requestTimeoutMs: 30 });
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByText(/could not confirm your ride/);
+    if (outcome === 'late refusal') {
+      await act(async () => rejectFirst(new RideRequestError('refused', { status: 400 })));
+    } else {
+      click('Try again anyway');
+    }
+    await screen.findByRole('heading', { name: 'We could not book this ride' });
+    click('Try again');
+    click('Next');
+    click('No thanks');
+    click('Summon Shuttle');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(requestWalkUp.mock.calls.at(-1)[0]).toEqual(requestWalkUp.mock.calls[0][0]);
+  });
+
+  test('returning to the original details after a blocked edit reuses the key', async () => {
+    requestWalkUp.mockRejectedValue(new RideRequestError('uncertain', { status: 503, retryable: true }));
+    renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByText(/still being booked/);
+    click('Change something');
+    type('First name', 'Bea');
+    click('Next');
+    click('No thanks');
+    click(/Try again anyway|Summon Shuttle/);
+    await screen.findByRole('heading', { name: 'We could not confirm your ride' });
+    click('Start over');
+    goToCheck();
+    click('Summon Shuttle');
+    await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(2));
+    expect(requestWalkUp.mock.calls[1][0]).toEqual(requestWalkUp.mock.calls[0][0]);
   });
 
   test('a definitive refusal clears the key', async () => {

@@ -76,6 +76,16 @@ describe('rides.requestWalkUp', () => {
     await expect(call()).rejects.toMatchObject({ status: 409, retryable: true });
   });
 
+  test('preserves the server code on a 422 refusal', async () => {
+    vi.stubGlobal('fetch', reply(422, { code: 'KEY_REUSED', message: 'key reused' }));
+    await expect(call()).rejects.toMatchObject({ status: 422, code: 'KEY_REUSED', retryable: false });
+  });
+
+  test('preserves KEY_REUSED on a 409 response', async () => {
+    vi.stubGlobal('fetch', reply(409, { code: 'KEY_REUSED' }));
+    await expect(call()).rejects.toMatchObject({ status: 409, code: 'KEY_REUSED', retryable: false });
+  });
+
   test('a 5xx may have booked, so it is retryable', async () => {
     vi.stubGlobal('fetch', reply(504, {}));
     await expect(call()).rejects.toMatchObject({ status: 504, retryable: true });
