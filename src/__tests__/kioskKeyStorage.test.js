@@ -6,6 +6,7 @@ const makeIndexedDB = () => {
   let value;
   let queue = Promise.resolve();
   let failure;
+  let abortAfterAdd;
   const db = {
     createObjectStore: vi.fn(),
     close: vi.fn(),
@@ -43,9 +44,15 @@ const makeIndexedDB = () => {
               request.error = { name: 'ConstraintError' };
               request.onerror({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
             } else {
-              value = pair;
               request.onsuccess();
-              tx.oncomplete();
+              if (abortAfterAdd) {
+                tx.error = abortAfterAdd;
+                abortAfterAdd = undefined;
+                tx.onabort();
+              } else {
+                value = pair;
+                tx.oncomplete();
+              }
               release();
             }
           }));
@@ -57,6 +64,7 @@ const makeIndexedDB = () => {
   };
   return {
     failTransactions: (error) => { failure = error; },
+    abortNextAdd: (error) => { abortAfterAdd = error; },
     open: vi.fn(() => {
       const request = { result: db };
       queueMicrotask(() => request.onsuccess());
@@ -79,6 +87,20 @@ describe('kiosk key storage', () => {
     await expect(loadKioskKeyPair()).rejects.toThrow('IndexedDB is unavailable');
   });
 
+  test('retries an insert after a transaction abort', async () => {
+    const indexedDB = makeIndexedDB();
+    vi.stubGlobal('indexedDB', indexedDB);
+    const pair = { privateKey: {}, publicKey: {} };
+    const error = new Error('transaction failed');
+
+    indexedDB.failTransactions(error);
+    await expect(storeKioskKeyPair(pair)).rejects.toBe(error);
+
+    indexedDB.failTransactions(undefined);
+    await expect(storeKioskKeyPair(pair)).resolves.toBe(pair);
+    await expect(loadKioskKeyPair()).resolves.toBe(pair);
+  });
+
   test('preserves the first pair for concurrent inserts and later reads', async () => {
     vi.stubGlobal('indexedDB', makeIndexedDB());
     const first = { privateKey: {}, publicKey: {} };
@@ -86,5 +108,19 @@ describe('kiosk key storage', () => {
     const results = await Promise.all([storeKioskKeyPair(first), storeKioskKeyPair(second)]);
     expect(results).toEqual([first, first]);
     await expect(loadKioskKeyPair()).resolves.toBe(first);
+  });
+
+  test('rejects an add that succeeds before its transaction aborts and permits a different pair', async () => {
+    const indexedDB = makeIndexedDB();
+    vi.stubGlobal('indexedDB', indexedDB);
+    const aborted = { privateKey: {}, publicKey: {} };
+    const replacement = { privateKey: {}, publicKey: {} };
+    const error = new Error('transaction aborted after add');
+
+    indexedDB.abortNextAdd(error);
+    await expect(storeKioskKeyPair(aborted)).rejects.toBe(error);
+    await expect(loadKioskKeyPair()).resolves.toBeNull();
+    await expect(storeKioskKeyPair(replacement)).resolves.toBe(replacement);
+    await expect(loadKioskKeyPair()).resolves.toBe(replacement);
   });
 });
