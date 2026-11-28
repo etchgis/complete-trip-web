@@ -1,7 +1,7 @@
 import { Box, Button, Flex, Stack, Text, useColorMode, useDisclosure } from '@chakra-ui/react';
 import ShuttleSuccessModal from './ShuttleSuccessModal';
 import ShuttleSummonModal from './ShuttleSummonModal';
-import WalkUpBookingModal from './WalkUpBookingModal';
+import WalkUpBookingModal, { formatRideTime } from './WalkUpBookingModal';
 
 import { TripPlanMap } from './TripPlanMap';
 import { TripPlanSchedule } from './TripPlanSchedule';
@@ -64,8 +64,10 @@ export const VerticalTripPlan = observer(
       }
     }
 
-    const handleWalkUpSuccess = ({ hasEmail }) => {
+    const handleWalkUpSuccess = ({ hasEmail, datetime }) => {
+      const time = formatRideTime(datetime, t.language);
       setSuccessLines([
+        ...(time ? [t('walkUp.successTime', { time })] : []),
         t('walkUp.successName'),
         ...(hasEmail ? [t('walkUp.successEmail')] : []),
       ]);

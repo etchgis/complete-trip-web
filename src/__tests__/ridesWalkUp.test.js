@@ -8,9 +8,9 @@ const call = (email = '') =>
   rides.requestWalkUp({
     firstName: 'Ana',
     lastName: 'Diaz',
-    phone: '+17165550123',
+    phone: '7165550123',
     email,
-    dropoff: { title: 'x' },
+    dropoff: { title: 'x', coordinates: [-78, 42] },
     passengers: 1,
     language: 'en',
     idempotencyKey: 'key-1',
@@ -19,12 +19,15 @@ const call = (email = '') =>
 const bookingPayload = {
   firstName: 'Ana',
   lastName: 'Diaz',
-  phone: '+17165550123',
-  dropoff: { title: 'x' },
+  phone: '7165550123',
+  dropoff: { title: 'x', coordinates: [-78, 42] },
   passengers: 1,
   language: 'en',
 };
 
+import replies from './fixtures/kioskReplies.json';
+
+const captured = name => vi.fn().mockResolvedValue({ status: replies[name].status, json: async () => replies[name].body });
 const reply = (status, body) => vi.fn().mockResolvedValue({ status, json: async () => body });
 
 beforeEach(() => localStorage.setItem('kioskDeviceCredential', 'cred-abc'));
@@ -58,7 +61,7 @@ describe('rides.requestWalkUp', () => {
   test('omits email from the request body when it is undefined', async () => {
     const fetchSpy = reply(200, { id: 'r1' });
     vi.stubGlobal('fetch', fetchSpy);
-    await rides.requestWalkUp({ firstName: 'Ana', phone: '+17165550123' });
+    await rides.requestWalkUp({ firstName: 'Ana', phone: '7165550123' });
     expect(JSON.parse(fetchSpy.mock.calls[0][1].body)).not.toHaveProperty('email');
   });
 
@@ -69,21 +72,27 @@ describe('rides.requestWalkUp', () => {
     await expect(call()).rejects.toMatchObject({ status: 401, code: 'DEVICE_NOT_TRUSTED' });
   });
 
-  test('409 gate refusal is final and a plain 409 is retryable', async () => {
-    vi.stubGlobal('fetch', reply(409, { code: 'SERVICE_CLOSED', message: 'closed' }));
+  test('the real gate refusal is final and the real in-progress reply is retryable', async () => {
+    vi.stubGlobal('fetch', captured('gate409'));
     await expect(call()).rejects.toMatchObject({ code: 'SERVICE_CLOSED', retryable: false, message: 'closed' });
-    vi.stubGlobal('fetch', reply(409, {}));
+    vi.stubGlobal('fetch', captured('inProgress409'));
     await expect(call()).rejects.toMatchObject({ status: 409, retryable: true });
   });
 
-  test('preserves the server code on a 422 refusal', async () => {
-    vi.stubGlobal('fetch', reply(422, { code: 'KEY_REUSED', message: 'key reused' }));
-    await expect(call()).rejects.toMatchObject({ status: 422, code: 'KEY_REUSED', retryable: false });
+  test('reads KEY_REUSED from the real 422 reply', async () => {
+    vi.stubGlobal('fetch', captured('keyReused422'));
+    await expect(call()).rejects.toMatchObject({ status: 422, code: 'KEY_REUSED', retryable: false, message: 'This key was used for a different request.' });
   });
 
-  test('preserves KEY_REUSED on a 409 response', async () => {
-    vi.stubGlobal('fetch', reply(409, { code: 'KEY_REUSED' }));
-    await expect(call()).rejects.toMatchObject({ status: 409, code: 'KEY_REUSED', retryable: false });
+  test('returns the real booked reply, with the ride time', async () => {
+    vi.stubGlobal('fetch', captured('booked200'));
+    expect(await call()).toEqual(replies.booked200.body);
+    expect(replies.booked200.body.datetime).toEqual(expect.any(Number));
+  });
+
+  test('the real 503 reply is retryable', async () => {
+    vi.stubGlobal('fetch', captured('error503'));
+    await expect(call()).rejects.toMatchObject({ status: 503, retryable: true });
   });
 
   test('a 5xx may have booked, so it is retryable', async () => {
@@ -132,5 +141,12 @@ describe('rides.lookupWalkUp', () => {
     vi.stubGlobal('fetch', fetchSpy);
     await expect(rides.lookupWalkUp({ idempotencyKey: 'key-1' })).rejects.toMatchObject({ code: 'DEVICE_NOT_TRUSTED' });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('rides.lookupWalkUp with the real replies', () => {
+  test.each(['lookupBooked', 'lookupNotBooked', 'lookupInProgress'])('reads %s', async name => {
+    vi.stubGlobal('fetch', captured(name));
+    expect(await rides.lookupWalkUp({ idempotencyKey: 'key-1' })).toEqual(replies[name].body);
   });
 });

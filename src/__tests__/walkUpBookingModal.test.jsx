@@ -283,7 +283,7 @@ describe('summoning the shuttle', () => {
     click('Summon Shuttle');
     await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(1));
     expect(requestWalkUp.mock.calls[0][0].email).toBe('ana@example.com');
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith({ hasEmail: true }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith({ hasEmail: true, datetime: undefined }));
   });
 
   test('skipping after entering an email clears it from the request', async () => {
@@ -304,9 +304,9 @@ describe('summoning the shuttle', () => {
     renderModal();
     goToCheck();
     click('Summon Shuttle');
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith({ hasEmail: false }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith({ hasEmail: false, datetime: undefined }));
     const sent = requestWalkUp.mock.calls[0][0];
-    expect(sent.phone).toBe('+17165550123');
+    expect(sent.phone).toBe('7165550123');
     expect(sent.firstName).toBe('Ana');
     expect(sent.idempotencyKey).toBeTruthy();
   });
@@ -625,7 +625,7 @@ describe('booking key and leftovers', () => {
       click('Next');
       click('No thanks');
       click('Summon Shuttle');
-      await screen.findByRole('heading', { name: 'We could not confirm your ride' });
+      await screen.findByRole('heading', { name: 'This tablet is busy' });
       expect(requestWalkUp).toHaveBeenCalledTimes(1);
     }
   );
@@ -711,7 +711,7 @@ describe('booking key and leftovers', () => {
     await screen.findByText(/could not confirm your ride/);
     click('Change something');
     await act(async () => {
-      settleOld(outcome === 'success' ? { id: 'old' } : new RideRequestError('old', { status: outcome === 'refusal' ? 400 : 503, retryable: outcome === 'retryable failure' }));
+      settleOld(outcome === 'success' ? { id: 'old', datetime: 1700000000000 } : new RideRequestError('old', { status: outcome === 'refusal' ? 400 : 503, retryable: outcome === 'retryable failure' }));
     });
     expect(onSuccess).not.toHaveBeenCalled();
     expect(screen.getByLabelText('First name').value).toBe('Ana');
@@ -720,6 +720,7 @@ describe('booking key and leftovers', () => {
     click(/Try again anyway|Summon Shuttle/);
     if (outcome === 'success') {
       await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+      expect(onSuccess).toHaveBeenCalledWith({ hasEmail: false, datetime: 1700000000000 });
       expect(requestWalkUp).toHaveBeenCalledTimes(1);
     } else {
       await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));

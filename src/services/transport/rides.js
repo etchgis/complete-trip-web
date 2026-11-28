@@ -5,6 +5,11 @@ import { demoPinRequest, demoWalkUpRequest } from './demoRides';
 
 export { RideRequestError, GATE_REFUSAL_CODES };
 
+// The server sends refusals as { error: { code, message } }. Gate refusals are
+// flat { code, message }. Read either shape.
+const codeOf = json => json?.error?.code ?? json?.code;
+const messageOf = json => json?.error?.message ?? json?.message;
+
 const rides = {
 
   request(organizationId, datetime, direction, pickup, dropoff, driverId, passengers, phone, pin, idempotencyKey) {
@@ -119,11 +124,8 @@ const rides = {
       if (response.status === 200) return response.json();
       if (response.status === 409) {
         const refusal = await response.json().catch(() => null);
-        if (refusal?.code === 'KEY_REUSED') {
-          throw new RideRequestError(refusal.message, { status: 409, code: refusal.code });
-        }
-        if (GATE_REFUSAL_CODES.includes(refusal?.code)) {
-          throw new RideRequestError(refusal.message, { status: 409, code: refusal.code });
+        if (['KEY_REUSED', ...GATE_REFUSAL_CODES].includes(codeOf(refusal))) {
+          throw new RideRequestError(messageOf(refusal), { status: 409, code: codeOf(refusal) });
         }
         throw new RideRequestError('ride request still processing', { status: 409, retryable: true });
       }
@@ -139,7 +141,7 @@ const rides = {
         throw new RideRequestError('ride request failed', { status: response.status, retryable: true });
       }
       const json = await response.json().catch(() => null);
-      throw new RideRequestError(json?.message || json?.error?.message, { status: response.status, code: json?.code });
+      throw new RideRequestError(messageOf(json), { status: response.status, code: codeOf(json) });
     }).catch((err) => {
       if (err instanceof RideRequestError) throw err;
       throw new RideRequestError(err?.message, { retryable: true });
