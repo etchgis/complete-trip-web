@@ -236,6 +236,18 @@ describe('email', () => {
     expect(screen.getByText('This email does not look right. Check it or leave it blank.')).toBeTruthy();
   });
 
+  test('skipping an invalid email clears the input when returning', () => {
+    goToEmailScreen();
+    type(/Email/, 'nope');
+    fireEvent.keyDown(screen.getByLabelText(/Email/), { key: 'Enter' });
+    expect(screen.getByText('This email does not look right. Check it or leave it blank.')).toBeTruthy();
+    click('No thanks');
+    expect(screen.getByRole('heading', { name: 'Confirm your ride' })).toBeTruthy();
+    click('Change something');
+    click('Next');
+    expect(screen.getByLabelText(/Email/).value).toBe('');
+  });
+
   test('a good email shows on the check screen', () => {
     renderModal();
     goToNameScreen();
