@@ -1,9 +1,9 @@
 {
-  "_source": "Captured by calling the rides kiosk handlers (rides-d669 bbab9b3 plus 51b8b15) with an in-memory table. gate409 is the body the handler passes through from a gate refusal.",
+  "_source": "Written by scripts/capture-kiosk-replies.js in the rides repo from the real kiosk handlers. gate409 uses a stand-in gate body that the handler passes through.",
   "booked200": {
     "status": 200,
     "body": {
-      "id": "4456490f-6296-4f49-bfcc-bb7969c7d95c",
+      "id": "e12ba50b-3b0f-489e-b644-1d6245739836",
       "status": "requested",
       "datetime": 123456,
       "pickup": {
@@ -24,10 +24,25 @@
       }
     }
   },
+  "sameRiderOtherLanguage200": {
+    "status": 200,
+    "body": {
+      "id": "e12ba50b-3b0f-489e-b644-1d6245739836",
+      "status": "requested",
+      "datetime": 123456,
+      "pickup": {
+        "title": "Tops",
+        "coordinates": [
+          -78,
+          42
+        ]
+      }
+    }
+  },
   "replay200": {
     "status": 200,
     "body": {
-      "id": "4456490f-6296-4f49-bfcc-bb7969c7d95c",
+      "id": "e12ba50b-3b0f-489e-b644-1d6245739836",
       "status": "requested",
       "datetime": 123456,
       "pickup": {
@@ -44,7 +59,7 @@
     "body": {
       "state": "booked",
       "ride": {
-        "id": "4456490f-6296-4f49-bfcc-bb7969c7d95c",
+        "id": "e12ba50b-3b0f-489e-b644-1d6245739836",
         "status": "requested",
         "datetime": 123456
       }
@@ -56,12 +71,6 @@
       "state": "not_booked"
     }
   },
-  "lookupInProgress": {
-    "status": 200,
-    "body": {
-      "state": "in_progress"
-    }
-  },
   "inProgress409": {
     "status": 409,
     "body": {
@@ -69,6 +78,12 @@
         "code": "IN_PROGRESS",
         "message": "Your shuttle is still being booked. Please try again in a moment."
       }
+    }
+  },
+  "lookupInProgress": {
+    "status": 200,
+    "body": {
+      "state": "in_progress"
     }
   },
   "error503": {

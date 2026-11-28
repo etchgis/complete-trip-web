@@ -336,3 +336,47 @@ describe('the ride time', () => {
     expect(formatRideTime(undefined, 'en')).toBe('');
   });
 });
+
+describe('a saved key that belongs to another rider', () => {
+  // Rider A's ride was booked on the saved key. Rider B comes to the tablet after
+  // a reload; B's request on that key is refused or lost.
+  test.each([
+    ['a server error', () => requestWalkUp.mockRejectedValueOnce(new RideRequestError('failed', { status: 503, retryable: true }))],
+    ['no answer', () => requestWalkUp.mockImplementationOnce(() => new Promise(() => {}))],
+  ])('after %s, rider B is never shown rider A booked ride', async (_name, failB) => {
+    requestWalkUp.mockImplementationOnce(() => new Promise(() => {}));
+    show();
+    fill();
+    click('Summon Shuttle');
+    await screen.findByText(/could not confirm your ride/);
+    cleanup();
+    Modal = (await import('../components/VerticalTripPlan/WalkUpBookingModal?reload')).default;
+    lookupWalkUp.mockResolvedValue({ state: 'booked', ride: { id: 'ride of A', datetime: 1700000000000 } });
+    failB();
+    show();
+    fill('Bea');
+    click('Summon Shuttle');
+    await waitFor(() => expect(requestWalkUp).toHaveBeenCalledTimes(2));
+    await screen.findByText(/could not confirm your ride|still being booked/);
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.queryByText(/was booked/)).toBeNull();
+  });
+
+  test('the same rider with another email and language after a reload gets the one ride', async () => {
+    const ride = { id: 'ride of A', datetime: 1700000000000 };
+    requestWalkUp.mockImplementationOnce(() => new Promise(() => {})).mockResolvedValueOnce(ride);
+    show();
+    fill();
+    click('Summon Shuttle');
+    await screen.findByText(/could not confirm your ride/);
+    cleanup();
+    Modal = (await import('../components/VerticalTripPlan/WalkUpBookingModal?reload')).default;
+    lookupWalkUp.mockResolvedValue({ state: 'booked', ride });
+    show();
+    fill();
+    click('Summon Shuttle');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(requestWalkUp).toHaveBeenCalledTimes(2);
+    expect(requestWalkUp.mock.calls[1][0].idempotencyKey).toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
+  });
+});

@@ -664,7 +664,9 @@ const WalkUpBookingModal = observer(({
         if (e === NO_ANSWER || e?.retryable) {
           const answer = await askLookup(pendingBooking.key);
           if (!isCurrentAttempt()) return;
-          if (answer?.state === 'booked') {
+          // A key saved before a reload may belong to another rider, so for it only
+          // a success from the booking route counts, never the lookup's "booked".
+          if (answer?.state === 'booked' && !pendingBooking.adopted) {
             pendingBooking.completed = true;
             finishBooked(pendingBooking, answer.ride);
             return;
