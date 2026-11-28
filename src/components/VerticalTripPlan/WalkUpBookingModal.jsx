@@ -35,8 +35,52 @@ export const BOOKING_KEY_LIMIT = 100;
 // one-way digest of the details, never the name or the phone number.
 const pendingBookings = new Map();
 
+// A reload wipes the map above. So the tablet can still ask the server about a
+// booking whose answer was lost, the key alone is kept in browser storage, with
+// its time and whether the server called it reused. A key is random, so it says
+// nothing about the rider. Nothing typed and no digest of it is stored.
+const STORED_KEYS = 'kioskWalkUpPendingKeys';
+
+const readStored = () => {
+  try {
+    const list = JSON.parse(window.localStorage.getItem(STORED_KEYS) || '[]');
+    return Array.isArray(list)
+      ? list.filter(item => item && typeof item.key === 'string' && Number.isFinite(item.ts))
+      : [];
+  } catch (e) {
+    return [];
+  }
+};
+
+const writeStored = list => {
+  try {
+    if (list.length) window.localStorage.setItem(STORED_KEYS, JSON.stringify(list));
+    else window.localStorage.removeItem(STORED_KEYS);
+  } catch (e) {
+    // Without storage a reload forgets the key, as before.
+  }
+};
+
+const persistBooking = booking => {
+  writeStored([
+    ...readStored().filter(item => item.key !== booking.key),
+    { key: booking.key, ts: booking.ts, blocked: Boolean(booking.blocked) },
+  ]);
+};
+
+const forgetKey = key => writeStored(readStored().filter(item => item.key !== key));
+
+// Stored keys still inside the retry window; older ones are dropped.
+const readStoredBookings = now => {
+  const list = readStored();
+  const fresh = list.filter(item => now - item.ts <= BOOKING_KEY_MAX_AGE_MS);
+  if (fresh.length !== list.length) writeStored(fresh);
+  return fresh;
+};
+
 export const clearPendingBooking = () => {
   pendingBookings.clear();
+  writeStored([]);
 };
 
 // A small one-way digest (cyrb53). It is not for security; it only lets us tell
@@ -381,6 +425,7 @@ const WalkUpBookingModal = observer(({
     for (const [sig, booking] of pendingBookings) {
       if (booking.key === key) pendingBookings.delete(sig);
     }
+    forgetKey(key);
   };
 
   const showFailure = e => {
@@ -404,7 +449,28 @@ const WalkUpBookingModal = observer(({
     }
   };
 
+  // Asks the server whether a booking key booked a ride. Only a clear "booked"
+  // or "not booked" counts; no answer, a slow answer or "still in progress"
+  // all come back as null, and the key stays unresolved.
+  const askLookup = async key => {
+    let timer;
+    try {
+      const answer = await Promise.race([
+        rides.lookupWalkUp({ idempotencyKey: key }),
+        new Promise((resolve, reject) => {
+          timer = setTimeout(() => reject(NO_ANSWER), timeoutMs);
+        }),
+      ]);
+      return answer?.state === 'booked' || answer?.state === 'not_booked' ? answer : null;
+    } catch (e) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   const finishBooked = booking => {
+    forgetKey(booking.key);
     booking.acknowledged = true;
     if (booking.inFlight === 0 && !booking.blocked) clearSubmittedBooking(booking.key);
     const hasEmail = Boolean(values.email.trim());
@@ -461,11 +527,28 @@ const WalkUpBookingModal = observer(({
       const now = Date.now();
       let pendingBooking = pendingBookings.get(sig);
       if (!pendingBooking) {
-        // A booking that is still unresolved may belong to this rider, so
-        // different details wait for it. One that was confirmed, or is past
-        // the retry window, no longer holds the tablet.
-        const holdsTablet = booking => !booking.completed && now - booking.ts <= BOOKING_KEY_MAX_AGE_MS;
-        if ([...pendingBookings.values()].some(holdsTablet)) {
+        // An earlier booking that is still unresolved may belong to this rider,
+        // so ask the server about it first. "Booked" and "not booked" both free
+        // the tablet. A ride found this way is never shown: these details may
+        // belong to a different rider. A confirmed booking, or one past the
+        // retry window, no longer holds the tablet.
+        const inMemory = new Set([...pendingBookings.values()].map(booking => booking.key));
+        const holding = [
+          ...[...pendingBookings.values()].filter(booking => !booking.completed && now - booking.ts <= BOOKING_KEY_MAX_AGE_MS),
+          ...readStoredBookings(now).filter(booking => !inMemory.has(booking.key)),
+        ];
+        const unresolved = [];
+        for (const booking of holding) {
+          const answer = await askLookup(booking.key);
+          if (!isCurrentAttempt()) return;
+          if (answer) clearSubmittedBooking(booking.key);
+          else unresolved.push(booking);
+        }
+        // Different details wait for an unresolved booking held in memory, a
+        // reused key, or more than one stored key. Exactly one stored key with
+        // no problem is the rider's own booking after a reload: the same key is
+        // sent again, and the server compares the details.
+        if (unresolved.some(booking => inMemory.has(booking.key) || booking.blocked) || unresolved.length > 1) {
           setProblem('keyReused');
           setStep('problem');
           return;
@@ -476,8 +559,11 @@ const WalkUpBookingModal = observer(({
           setStep('problem');
           return;
         }
-        pendingBooking = { key: uuidv4(), ts: now, language: request.language, emailDigest: digest(email), inFlight: 0 };
+        pendingBooking = unresolved.length === 1
+          ? { key: unresolved[0].key, ts: unresolved[0].ts, language: request.language, emailDigest: digest(email), inFlight: 0, uncertain: true, lost: true }
+          : { key: uuidv4(), ts: now, language: request.language, emailDigest: digest(email), inFlight: 0 };
         pendingBookings.set(sig, pendingBooking);
+        persistBooking(pendingBooking);
       }
       if (pendingBooking.blocked || pendingBooking.emailDigest !== digest(email)) {
         setProblem('keyReused');
@@ -506,9 +592,9 @@ const WalkUpBookingModal = observer(({
       // Reconcile the key even if the form was closed or changed. A success
       // waits for acknowledgment and other requests before releasing the entry.
       requested.then(
-        () => { pendingBooking.completed = true; },
+        () => { pendingBooking.completed = true; forgetKey(pendingBooking.key); },
         e => {
-          if (e?.code === 'KEY_REUSED') pendingBooking.blocked = true;
+          if (e?.code === 'KEY_REUSED') { pendingBooking.blocked = true; persistBooking(pendingBooking); }
           else if (e?.retryable) pendingBooking.lost = true;
           // Another request on this key may have booked if its answer was lost.
           else if (!wasUncertain && !timedOut && !pendingBooking.lost && pendingBooking.inFlight === 1 &&
@@ -553,6 +639,19 @@ const WalkUpBookingModal = observer(({
           pendingBooking.lost = true;
         }
         if (!isCurrentAttempt()) return;
+        // The answer was lost, so ask the server what became of the key. A ride
+        // that was booked finishes here. A key the server closed as not booked
+        // is dropped, so Try again starts a new booking.
+        if (e === NO_ANSWER || e?.retryable) {
+          const answer = await askLookup(pendingBooking.key);
+          if (!isCurrentAttempt()) return;
+          if (answer?.state === 'booked') {
+            pendingBooking.completed = true;
+            finishBooked(pendingBooking);
+            return;
+          }
+          if (answer?.state === 'not_booked') clearSubmittedBooking(pendingBooking.key);
+        }
         if (e === NO_ANSWER) {
           pendingBooking.uncertain = true;
           setRetryAnyway(true);

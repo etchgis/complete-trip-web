@@ -99,3 +99,38 @@ describe('rides.requestWalkUp', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
+
+describe('rides.lookupWalkUp', () => {
+  test('posts only the key and the device credential to the status route', async () => {
+    const fetchSpy = reply(200, { state: 'not_booked' });
+    vi.stubGlobal('fetch', fetchSpy);
+    expect(await rides.lookupWalkUp({ idempotencyKey: 'key-1' })).toEqual({ state: 'not_booked' });
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(url).toBe(`${config.SERVICES.rides.url}/kiosk/request/status`);
+    expect(init.method).toBe('POST');
+    expect(init.headers.Authorization).toBe('Bearer cred-abc');
+    expect(init.headers['Idempotency-Key']).toBe('key-1');
+    expect(init.body).toBeUndefined();
+  });
+
+  test('returns a booked ride with its time', async () => {
+    const answer = { state: 'booked', ride: { id: 'r1', datetime: 1700000000000 } };
+    vi.stubGlobal('fetch', reply(200, answer));
+    expect(await rides.lookupWalkUp({ idempotencyKey: 'key-1' })).toEqual(answer);
+  });
+
+  test('an error status, an unknown state or a network failure rejects as a lost answer', async () => {
+    for (const fetchSpy of [reply(503, {}), reply(401, {}), reply(200, { state: 'maybe' }), vi.fn().mockRejectedValue(new Error('offline'))]) {
+      vi.stubGlobal('fetch', fetchSpy);
+      await expect(rides.lookupWalkUp({ idempotencyKey: 'key-1' })).rejects.toMatchObject({ retryable: true });
+    }
+  });
+
+  test('without a credential nothing is sent', async () => {
+    localStorage.clear();
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    await expect(rides.lookupWalkUp({ idempotencyKey: 'key-1' })).rejects.toMatchObject({ code: 'DEVICE_NOT_TRUSTED' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});

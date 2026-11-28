@@ -146,6 +146,33 @@ const rides = {
     });
   },
 
+  // Asks the server whether a booking key booked a ride. The key must come from
+  // this same device: the server looks it up under the device's own credential.
+  // Resolves with { state: 'booked', ride } , { state: 'not_booked' } or
+  // { state: 'in_progress' }. Anything else rejects as a lost answer.
+  lookupWalkUp({ idempotencyKey }) {
+    if (isWalkUpDemoActive()) return Promise.resolve({ state: 'in_progress' });
+    const credential = getKioskDeviceCredential();
+    if (!credential) {
+      return Promise.reject(new RideRequestError('device not trusted', { status: 401, code: 'DEVICE_NOT_TRUSTED' }));
+    }
+    return fetch(`${config.SERVICES.rides.url}/kiosk/request/status`, {
+      method: 'POST',
+      headers: {
+        'x-api-key': config.SERVICES.rides.xApiKey,
+        Authorization: `Bearer ${credential}`,
+        'Idempotency-Key': idempotencyKey,
+      },
+    }).then(async (response) => {
+      const json = response.status === 200 ? await response.json().catch(() => null) : null;
+      if (['booked', 'not_booked', 'in_progress'].includes(json?.state)) return json;
+      throw new RideRequestError('ride lookup failed', { status: response.status, retryable: true });
+    }).catch((err) => {
+      if (err instanceof RideRequestError) throw err;
+      throw new RideRequestError(err?.message, { retryable: true });
+    });
+  },
+
 };
 
 export default rides;
