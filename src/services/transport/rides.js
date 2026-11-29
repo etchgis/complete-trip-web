@@ -152,7 +152,7 @@ const rides = {
   // this same device: the server looks it up under the device's own credential.
   // Resolves with { state: 'booked', ride } , { state: 'not_booked' } or
   // { state: 'in_progress' }. Anything else rejects as a lost answer.
-  lookupWalkUp({ idempotencyKey }) {
+  lookupWalkUp({ idempotencyKey, signal }) {
     if (isWalkUpDemoActive()) return Promise.resolve({ state: 'in_progress' });
     const credential = getKioskDeviceCredential();
     if (!credential) {
@@ -160,6 +160,7 @@ const rides = {
     }
     return fetch(`${config.SERVICES.rides.url}/kiosk/request/status`, {
       method: 'POST',
+      signal,
       headers: {
         'x-api-key': config.SERVICES.rides.xApiKey,
         Authorization: `Bearer ${credential}`,

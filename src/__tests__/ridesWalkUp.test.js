@@ -110,6 +110,17 @@ describe('rides.requestWalkUp', () => {
 });
 
 describe('rides.lookupWalkUp', () => {
+  test('passes the abort signal to an outstanding fetch', async () => {
+    const controller = new AbortController();
+    const fetchSpy = vi.fn((url, { signal }) => new Promise((resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(new Error('aborted')));
+    }));
+    vi.stubGlobal('fetch', fetchSpy);
+    const lookup = rides.lookupWalkUp({ idempotencyKey: 'key-1', signal: controller.signal });
+    expect(fetchSpy.mock.calls[0][1].signal).toBe(controller.signal);
+    controller.abort();
+    await expect(lookup).rejects.toMatchObject({ retryable: true });
+  });
   test('posts only the key and the device credential to the status route', async () => {
     const fetchSpy = reply(200, { state: 'not_booked' });
     vi.stubGlobal('fetch', fetchSpy);
