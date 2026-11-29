@@ -21,6 +21,7 @@ import { BigKeyboardStyles, bigFormProps, getSizes } from './walkUpLayout';
 // closes the form, so the next person at a shared device starts fresh.
 export const WALKUP_IDLE_MS = 120000;
 export const WALKUP_REQUEST_TIMEOUT_MS = 20000;
+export const ADOPTED_KEY_REFUSAL_STOPS = true;
 
 const NO_ANSWER = Symbol('walk-up request did not answer');
 
@@ -36,8 +37,8 @@ export const BOOKING_KEY_LIMIT = 100;
 const pendingBookings = new Map();
 
 // A reload wipes the map above. So the tablet can still ask the server about a
-// booking whose answer was lost, the key alone is kept in browser storage, with
-// its time and whether the server called it reused. A key is random, so it says
+// booking whose answer was lost, the key is kept in browser storage, with
+// its time and refusal state. A key is random, so it says
 // nothing about the rider. Nothing typed and no digest of it is stored.
 const STORED_KEYS = 'kioskWalkUpPendingKeys';
 
@@ -64,7 +65,7 @@ const writeStored = list => {
 const persistBooking = booking => {
   writeStored([
     ...readStored().filter(item => item.key !== booking.key),
-    { key: booking.key, ts: booking.ts, blocked: Boolean(booking.blocked) },
+    { key: booking.key, ts: booking.ts, blocked: Boolean(booking.blocked), ...(booking.adoptedRefusal ? { adoptedRefusal: true } : {}) },
   ]);
 };
 
@@ -678,10 +679,10 @@ const WalkUpBookingModal = observer(({
         for (const booking of holding) {
           const answer = await askLookup(booking.key);
           if (!isCurrentAttempt()) return;
-          // A booked ride found for a key held in memory belongs to other
-          // details, so the key is freed. A stored key may belong to this rider
-          // (after a reload), so it stays and is sent again below.
-          if (answer?.state === 'not_booked' || (answer && (inMemory.has(booking.key) || booking.blocked))) {
+          // A saved key may belong to this rider, so it can be sent again.
+          // A refused saved key stays held unless it was not booked.
+          if (answer?.state === 'not_booked' || (answer && (inMemory.has(booking.key) || booking.blocked) &&
+            !(ADOPTED_KEY_REFUSAL_STOPS && booking.adoptedRefusal))) {
             clearSubmittedBooking(booking.key);
           } else unresolved.push(booking);
         }
@@ -739,7 +740,11 @@ const WalkUpBookingModal = observer(({
       requested.then(
         ride => { pendingBooking.completed = true; pendingBooking.ride = ride; forgetKey(pendingBooking.key); stopOfflineWatch(pendingBooking.key); },
         e => {
-          if (e?.code === 'KEY_REUSED') { pendingBooking.blocked = true; persistBooking(pendingBooking); }
+          if (e?.code === 'KEY_REUSED') {
+            pendingBooking.blocked = true;
+            if (ADOPTED_KEY_REFUSAL_STOPS && pendingBooking.adopted) pendingBooking.adoptedRefusal = true;
+            persistBooking(pendingBooking);
+          }
           else if (e?.retryable) pendingBooking.lost = true;
           // Another request on this key may have booked if its answer was lost.
           else if (!wasUncertain && !timedOut && !pendingBooking.lost && pendingBooking.inFlight === 1 &&
@@ -859,19 +864,17 @@ const WalkUpBookingModal = observer(({
             return;
           }
         }
-        // A key sent again after a reload was refused for other details. If the
-        // server can now say what became of it, the key is dropped and this rider
-        // books on a new one; if not, the tablet stays blocked.
+        // Only a clear not booked answer frees a refused saved key.
         if (e?.code === 'KEY_REUSED' && pendingBooking.adopted) {
           const answer = await askLookup(pendingBooking.key);
           if (!isCurrentAttempt()) return;
-          if (answer) {
+          if (answer?.state === 'not_booked' || (!ADOPTED_KEY_REFUSAL_STOPS && answer)) {
             clearSubmittedBooking(pendingBooking.key);
             sendingRef.current = null;
             await callShuttle();
             return;
           }
-          setProblem('busy');
+          setProblem(ADOPTED_KEY_REFUSAL_STOPS ? 'adoptedRefusal' : 'busy');
           setStep('problem');
           return;
         }
@@ -952,7 +955,7 @@ const WalkUpBookingModal = observer(({
     check: t('walkUp.checkTitle'),
     calling: t('walkUp.checkTitle'),
     gate: t('walkUp.cannotComeTitle'),
-    problem: t(`walkUp.${{ couldNot: 'couldNotBookTitle', wait: 'waitTitle', error: 'errorTitle', keyReused: 'keyReusedTitle', busy: 'busyTitle', offlineLong: 'offlineLongTitle' }[problem]}`),
+    problem: t(`walkUp.${{ couldNot: 'couldNotBookTitle', wait: 'waitTitle', error: 'errorTitle', keyReused: 'keyReusedTitle', busy: 'busyTitle', offlineLong: 'offlineLongTitle', adoptedRefusal: 'adoptedRefusalTitle' }[problem]}`),
     checking: t('walkUp.waitTitle'),
     offline: t('walkUp.offlineTitle'),
   };
@@ -1096,13 +1099,13 @@ const WalkUpBookingModal = observer(({
           </Box>
         );
       case 'problem': {
-        const text = { couldNot: 'couldNotBookText', wait: 'waitText', error: 'errorText', keyReused: 'keyReusedText', busy: 'busyText', offlineLong: 'offlineLongText' }[problem];
+        const text = { couldNot: 'couldNotBookText', wait: 'waitText', error: 'errorText', keyReused: 'keyReusedText', busy: 'busyText', offlineLong: 'offlineLongText', adoptedRefusal: 'adoptedRefusalText' }[problem];
         return (
           <Box w="100%">
             {heading}
             <Box role="alert" mb={sz.gap + 2}>
               <Text fontSize={sz.body}>{t(`walkUp.${text}`)}</Text>
-              {(problem === 'couldNot' || problem === 'keyReused' || problem === 'busy' || problem === 'offlineLong') && helpPhone?.display && (
+              {(problem === 'couldNot' || problem === 'keyReused' || problem === 'busy' || problem === 'offlineLong' || problem === 'adoptedRefusal') && helpPhone?.display && (
                 <Text fontSize={sz.body} mt={sz.big ? 5 : 3}>
                   {t('walkUp.helpPhone')}{' '}
                   <Link
@@ -1122,7 +1125,7 @@ const WalkUpBookingModal = observer(({
               )}
             </Box>
             <VStack spacing={sz.gap} w="100%">
-              {problem !== 'wait' && problem !== 'keyReused' && problem !== 'busy' && problem !== 'offlineLong' && (
+              {problem !== 'wait' && problem !== 'keyReused' && problem !== 'busy' && problem !== 'offlineLong' && problem !== 'adoptedRefusal' && (
                 <ActionButton primary onClick={() => (problem === 'couldNot' ? setStep('name') : goCheck())} data-test-id="walkup-try-again">
                   {t('walkUp.tryAgain')}
                 </ActionButton>
