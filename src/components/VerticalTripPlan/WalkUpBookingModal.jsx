@@ -1015,7 +1015,11 @@ const WalkUpBookingModal = observer(({
             <Box role="status" aria-live="polite" fontSize={sz.body} fontWeight="bold" mb={sz.big ? 4 : 3}>
               {calling ? t('walkUp.calling') : ''}
             </Box>
-            <VStack spacing={sz.gap} w="100%">
+            <VStack spacing={sz.gap} w="100%" sx={sz.big && notice === t('walkUp.notBooked') ? {
+              flexDirection: 'row',
+              gap: '16px',
+              '& > :not(style) ~ :not(style)': { marginTop: 0 },
+            } : undefined}>
               <ActionButton primary onClick={callShuttle} isDisabled={calling} isLoading={calling} data-test-id="walkup-call">
                 {retryAnyway ? t('tripWizard.summonShuttleRetry') : t('walkUp.callShuttle')}
               </ActionButton>

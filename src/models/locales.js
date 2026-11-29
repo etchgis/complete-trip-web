@@ -887,7 +887,7 @@ export default function genLocales() {
         busyTitle: 'Esta tableta está ocupada',
         busyText: 'Está revisando un viaje anterior. Espere unos minutos o pida ayuda.',
         offlineTitle: 'Perdimos la conexión',
-        offlineText: 'Es posible que su viaje todavía no esté reservado. Espere aquí. Nosotros lo revisaremos.',
+        offlineText: 'Puede que su viaje no esté reservado. Espere aquí. Vamos a revisarlo.',
         offlineLongTitle: 'Todavía no hay conexión',
         offlineLongText: 'Pida ayuda. No haga otra reserva.',
         successTime: 'Su viaje fue reservado a las %{time}.',
