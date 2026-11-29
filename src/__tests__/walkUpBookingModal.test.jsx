@@ -22,7 +22,7 @@ vi.mock('../services/transport/rides', async () => {
 });
 
 vi.mock('../hooks/useServiceAvailability', () => ({
-  checkServiceAvailability: (...args) => verdict(...args),
+  readServiceAvailability: async (...args) => ({ verdict: await verdict(...args), availability: { reason: 'outside_hours' } }),
 }));
 
 const makeStore = () => {

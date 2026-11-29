@@ -14,7 +14,7 @@ vi.mock('../services/transport/rides', async () => {
   return { default: { requestWalkUp: (...args) => requestWalkUp(...args), lookupWalkUp: (...args) => lookupWalkUp(...args) }, ...errors };
 });
 vi.mock('../hooks/useServiceAvailability', () => ({
-  checkServiceAvailability: () => Promise.resolve('available'),
+  readServiceAvailability: () => Promise.resolve({ verdict: 'available', availability: null }),
 }));
 
 let Modal;

@@ -1,3 +1,4 @@
+import { closedMessage } from '../../models/shuttle-closed-message';
 import { useEffect, useRef, useState } from 'react';
 import {
   Box, Button, Flex, Heading, IconButton, Input, Link, Text, VStack, VisuallyHidden
@@ -12,7 +13,7 @@ import { DEMO_TIMEOUT_MS } from '../../services/transport/demoRides';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import { TABLET_SCREEN_HEIGHT, isTabletKiosk, kioskHasOwnKeyboard } from '../../models/kiosk-layout';
 import { isWalkUpDemoActive } from '../../models/kiosk-walkup';
-import { checkServiceAvailability } from '../../hooks/useServiceAvailability';
+import { readServiceAvailability } from '../../hooks/useServiceAvailability';
 import config from '../../config';
 import DemoBanner, { DEMO_BANNER_HEIGHT } from './DemoBanner';
 import { BigKeyboardStyles, bigFormProps, getSizes } from './walkUpLayout';
@@ -621,11 +622,11 @@ const WalkUpBookingModal = observer(({
     try {
       // The rider may have spent minutes on this form, so the hours are
       // checked again, and only a clear "running" lets the ride through.
-      const verdict = await checkServiceAvailability(config.HDS_SERVICE_ID);
+      const { verdict, availability } = await readServiceAvailability(config.HDS_SERVICE_ID);
       if (!isCurrentAttempt()) return;
       if (verdict !== 'available') {
         setStep('check');
-        setNotice(t(verdict === 'unavailable' ? 'routeList.shuttleNotAvailableTimeFrame' : 'tripWizard.shuttleUnconfirmed'));
+        setNotice(verdict === 'unavailable' ? closedMessage(availability, ui?.language) : t('tripWizard.shuttleUnconfirmed'));
         return;
       }
 

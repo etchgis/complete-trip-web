@@ -312,7 +312,7 @@ describe('tapping the community shuttle on the kiosk route list', () => {
 
     cy.get(SHUTTLE_TILE).click();
     cy.wait('@check');
-    cy.contains(NOT_AVAILABLE).should('be.visible');
+    cy.contains('The shuttle is closed now. It runs again').should('be.visible');
     cy.get('@press').should('not.have.been.called');
   });
 
@@ -417,7 +417,7 @@ describe('summoning the shuttle from the kiosk', () => {
     summonFormFilled();
     cy.get(SUMMON_BUTTON).click();
     cy.wait('@check');
-    cy.contains(NOT_AVAILABLE).should('be.visible');
+    cy.contains('The shuttle is closed now. It runs again').should('be.visible');
     cy.get('@ride.all').should('have.length', 0);
     cy.get('@success').should('not.have.been.called');
   });
@@ -859,13 +859,8 @@ describe('the trips a search comes back with', () => {
     mountResults(store);
 
     cy.get('[data-testid="shuttle-plans-dropped"]')
-      .should('contain.text', "The NFTA Community Shuttle isn't running at that time.")
-      .and('contain.text', 'It runs 10:30 AM - 2:30 PM that day.')
-      .and(
-        'contain.text',
-        'Next available: Wednesday, September 16, 10:30 AM - 2:30 PM.'
-      );
-    cy.contains('No trips found.').should('exist');
+      .should('contain.text', 'The shuttle is closed now. It runs again');
+    cy.contains('No trips found.').should('not.exist');
   });
 
   it('says it in Spanish too', () => {
@@ -876,12 +871,7 @@ describe('the trips a search comes back with', () => {
     mountResults(store);
 
     cy.get('[data-testid="shuttle-plans-dropped"]')
-      .should(
-        'contain.text',
-        'El Transporte comunitario no está en funcionamiento a esa hora.'
-      )
-      .and('contain.text', 'Su horario ese día es 10:30 - 14:30.')
-      .and('contain.text', 'Próxima disponibilidad: miércoles');
+      .should('contain.text', 'El autobús está cerrado ahora. Vuelve a funcionar');
   });
 
   it('says nothing about the shuttle when no plan was dropped', () => {

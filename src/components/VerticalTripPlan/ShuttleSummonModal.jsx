@@ -1,3 +1,4 @@
+import { closedMessage } from '../../models/shuttle-closed-message';
 import {
   Box, Button, Center, Flex, FormControl, FormLabel,
   Heading, IconButton, Input, Text, VStack
@@ -11,7 +12,7 @@ import { v4 as uuidv4 } from 'uuid';
 import rides, { GATE_REFUSAL_CODES } from '../../services/transport/rides';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import { TABLET_SCREEN_HEIGHT, isTabletKiosk, kioskHasOwnKeyboard } from '../../models/kiosk-layout';
-import { checkServiceAvailability } from '../../hooks/useServiceAvailability';
+import { readServiceAvailability } from '../../hooks/useServiceAvailability';
 import config from '../../config';
 import { isWalkUpDemoActive } from '../../models/kiosk-walkup';
 import { DEMO_TIMEOUT_MS } from '../../services/transport/demoRides';
@@ -73,7 +74,7 @@ const ShuttleSummonModal = observer(({
   // Optional. When given, a Back button returns to the screen that opened this form.
   onBack
 }) => {
-  const { ux, activeInput, setKeyboardActiveInput, setKeyboardInputValue, getKeyboardInputValue, onScreenKeyboardInput, setKeyboardType } = useStore().uiStore;
+  const { ux, ui, activeInput, setKeyboardActiveInput, setKeyboardInputValue, getKeyboardInputValue, onScreenKeyboardInput, setKeyboardType } = useStore().uiStore;
   const { trip } = useStore();
   const { t } = useTranslation();
   
@@ -186,15 +187,9 @@ const ShuttleSummonModal = observer(({
       // shuttle is checked again here. Only a check that says it is running
       // lets the ride through. A failed or slow check, or a service with no
       // hours on record, is refused as unconfirmed rather than as closed.
-      const verdict = await checkServiceAvailability(config.HDS_SERVICE_ID);
+      const { verdict, availability } = await readServiceAvailability(config.HDS_SERVICE_ID);
       if (verdict !== 'available') {
-        setError(
-          t(
-            verdict === 'unavailable'
-              ? 'routeList.shuttleNotAvailableTimeFrame'
-              : 'tripWizard.shuttleUnconfirmed'
-          )
-        );
+        setError(verdict === 'unavailable' ? closedMessage(availability, ui?.language) : t('tripWizard.shuttleUnconfirmed'));
         return;
       }
 

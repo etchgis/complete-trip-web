@@ -1,3 +1,4 @@
+import { closedMessage } from '../../models/shuttle-closed-message';
 import {
   Box,
   Button,
@@ -28,7 +29,7 @@ import useTranslation from '../../models/useTranslation';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import useAalShuttle from '../../hooks/useAalShuttle';
 import useShuttleServiceStatus from '../../hooks/useShuttleServiceStatus';
-import { checkServiceAvailability } from '../../hooks/useServiceAvailability';
+import { readServiceAvailability } from '../../hooks/useServiceAvailability';
 
 // The one shuttle the call center watches. The service is the NFTA Community
 // Shuttle and the trip is its single route.
@@ -38,7 +39,7 @@ export const TransitRoutes = observer(({ onShuttlePress }) => {
   const colorMode = useColorMode();
   const { map, mapState, setMapState, mapCache, getRoutes, getStops } =
     useStore().mapStore;
-  const { debug, setKeyboardInputValue, ux } = useStore().uiStore;
+  const { debug, setKeyboardInputValue, ux, ui } = useStore().uiStore;
   // const [routesAreLoaded, setRoutesAreLoaded] = useState(false);
   const [showLoader, setShowLoader] = useState(
     mapState.routesLoading || mapState.stopsLoading
@@ -47,6 +48,7 @@ export const TransitRoutes = observer(({ onShuttlePress }) => {
   const [searchResult, setSearchResult] = useState(false);
   const [alertModalOpen, setAlertModalOpen] = useState(false);
   const [alertMessage, setAlertMessage] = useState('');
+  const [kioskClosed, setKioskClosed] = useState(null);
   // Set while the shuttle tile waits on the availability check, so more taps
   // on it do nothing until the answer is in.
   const [checkingShuttle, setCheckingShuttle] = useState(false);
@@ -58,6 +60,19 @@ export const TransitRoutes = observer(({ onShuttlePress }) => {
 
   const intervalRef = useRef();
   const { t } = useTranslation();
+
+  useEffect(() => {
+    let active = true;
+    if (ux === 'kiosk') {
+      const tap = tapRef.current;
+      readServiceAvailability(config.HDS_SERVICE_ID).then(answer => {
+        if (active && tapRef.current === tap) {
+          setKioskClosed(answer.verdict === 'unavailable' ? answer.availability : null);
+        }
+      });
+    }
+    return () => { active = false; };
+  }, [ux]);
 
   useEffect(() => {
     if (debug) console.log('mapState.geolocation', mapState.geolocation.length);
@@ -155,7 +170,7 @@ export const TransitRoutes = observer(({ onShuttlePress }) => {
           // running. A check that failed, timed out, or has no hours on record
           // is refused with a message that says we could not confirm it,
           // rather than that the shuttle is not running.
-          const verdict = await checkServiceAvailability(
+          const { verdict, availability } = await readServiceAvailability(
             typeof service.service === 'string' && service.service
               ? service.service
               : config.HDS_SERVICE_ID
@@ -163,16 +178,11 @@ export const TransitRoutes = observer(({ onShuttlePress }) => {
           // The rider has tapped another route since, so this answer is no
           // longer about what is on screen.
           if (tapRef.current !== tap) return;
+          if (ux === 'kiosk') setKioskClosed(verdict === 'unavailable' ? availability : null);
           if (verdict === 'available') {
             if (onShuttlePress) onShuttlePress(service);
           } else {
-            setAlertMessage(
-              t(
-                verdict === 'unavailable'
-                  ? 'routeList.shuttleNotAvailableTimeFrame'
-                  : 'tripWizard.shuttleUnconfirmed'
-              )
-            );
+            setAlertMessage(verdict === 'unavailable' ? closedMessage(availability, ui?.language) : t('tripWizard.shuttleUnconfirmed'));
             setAlertModalOpen(true);
           }
         } finally {
@@ -349,6 +359,7 @@ export const TransitRoutes = observer(({ onShuttlePress }) => {
           <BackButton backClickHandler={backClickHandler} />
         </Box>
         {/* ROUTES AND STOPS LIST */}
+        {ux === 'kiosk' && kioskClosed && <Text p={3}>{closedMessage(kioskClosed, ui?.language)}</Text>}
         <RouteList
           routeClickHandler={routeClickHandler}
           checkingShuttle={checkingShuttle}

@@ -51,9 +51,9 @@ import Tripbot from '../Tripbot';
 import VerticalTripPlan from '../VerticalTripPlan';
 import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import useServiceAvailability, {
-  PLAN_SHUTTLE_SERVICES,
+  PLAN_SHUTTLE_SERVICES, readServiceAvailability,
 } from '../../hooks/useServiceAvailability';
-import { formatWindows, readNextService } from '../../models/shuttle-hours';
+import { closedMessage } from '../../models/shuttle-closed-message';
 import config from '../../config';
 import formatters from '../../utils/formatters';
 import { observer } from 'mobx-react-lite';
@@ -1263,9 +1263,22 @@ const Fourth = ({
 
 export const TripResults = observer(({ setStep, trip, trips, setSelectedTrip }) => {
   const { t } = useTranslation();
+  const { ux, ui } = useStore().uiStore;
+  const [kioskClosed, setKioskClosed] = useState(null);
+  useEffect(() => {
+    let active = true;
+    setKioskClosed(null);
+    if (ux === 'kiosk' && !trips.length) {
+      readServiceAvailability(config.HDS_SERVICE_ID).then(answer => {
+        if (active && answer.verdict === 'unavailable') setKioskClosed(answer.availability);
+      });
+    }
+    return () => { active = false; };
+  }, [ux, trips]);
   return (
     <>
-      <ShuttleNotice notice={trip?.shuttleNotice} />
+      {!kioskClosed && <ShuttleNotice notice={trip?.shuttleNotice} />}
+      {kioskClosed && <Text>{closedMessage(kioskClosed, ui?.language)}</Text>}
       {trips.length ? (
         trips.map((t, i) => (
           <TripCard
@@ -1276,9 +1289,9 @@ export const TripResults = observer(({ setStep, trip, trips, setSelectedTrip }) 
             setSelectedTrip={setSelectedTrip}
           />
         ))
-      ) : (
+      ) : !kioskClosed && !trip?.shuttleNotice?.closed ? (
         <Text tabIndex={0}>{t('tripWizard.noTrips')}</Text>
-      )}
+      ) : null}
     </>
   );
 });
@@ -1289,34 +1302,16 @@ export const TripResults = observer(({ setStep, trip, trips, setSelectedTrip }) 
 // shown "No trips found" and has nothing to act on.
 const ShuttleNotice = observer(({ notice }) => {
   const { t } = useTranslation();
+  const { ui } = useStore().uiStore;
   if (!notice) return null;
 
   const closed = notice.closed;
-  const availability = closed?.availability || null;
-  const hours = formatWindows(t, availability?.todayHours);
-  const next =
-    SCHEDULE_CLOSURES.indexOf(availability?.reason) !== -1
-      ? readNextService(t, availability?.nextAvailable)
-      : null;
-  const why = availability && CLOSURE_REASONS[availability.reason];
 
   return (
     <>
       {closed && (
         <Box textAlign={'left'} width={'100%'} data-testid="shuttle-plans-dropped">
-          <Text>
-            {t('tripWizard.shuttleClosedAtTime', {
-              service: t(closed.service.name),
-            })}
-          </Text>
-          {why === 'hours' && hours && (
-            <Text>{t('tripWizard.shuttleClosedHours', { hours })}</Text>
-          )}
-          {why === 'day' && <Text>{t('tripWizard.shuttleClosedDay')}</Text>}
-          {why === 'no-driver' && (
-            <Text>{t('tripWizard.shuttleClosedNoDriver')}</Text>
-          )}
-          {next && <Text>{t('tripWizard.shuttleClosedNext', next)}</Text>}
+          <Text>{closedMessage(closed.availability, ui?.language)}</Text>
         </Box>
       )}
       {(notice.unconfirmed || []).map(key => (
@@ -1336,20 +1331,6 @@ const ShuttleNotice = observer(({ notice }) => {
     </>
   );
 });
-
-// Stoppages that come from the published schedule, where the next scheduled
-// window is when the shuttle runs again. A driver on a break or a dispatcher
-// alert can stop service inside a window, and the check then names the window
-// already under way.
-const SCHEDULE_CLOSURES = ['outside_hours', 'day_not_scheduled'];
-
-// What to say about a closure beyond naming it. The check writes its own
-// sentence for each, but only in English.
-const CLOSURE_REASONS = {
-  outside_hours: 'hours',
-  day_not_scheduled: 'day',
-  'no-driver': 'no-driver',
-};
 
 const serviceName = key =>
   PLAN_SHUTTLE_SERVICES.find(service => service.key === key)?.name || key;
