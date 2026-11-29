@@ -94,6 +94,26 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+test('keeps actions outside the scroll area and tracks the visual viewport', () => {
+  const viewport = new EventTarget();
+  viewport.height = 704;
+  viewport.offsetTop = 0;
+  Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+  const { unmount } = renderModal();
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.querySelector('.walkup-scroll').contains(dialog.querySelector('[data-test-id=walkup-use-name]'))).toBe(false);
+  expect(dialog.querySelector('.walkup-footer').contains(dialog.querySelector('[data-test-id=walkup-use-name]'))).toBe(true);
+  expect(document.documentElement.style.getPropertyValue('--walkup-viewport-height')).toBe('704px');
+  viewport.height = 400;
+  viewport.offsetTop = 12;
+  act(() => viewport.dispatchEvent(new Event('scroll')));
+  expect(document.documentElement.style.getPropertyValue('--walkup-viewport-height')).toBe('400px');
+  expect(document.documentElement.style.getPropertyValue('--walkup-viewport-top')).toBe('12px');
+  unmount();
+  expect(document.documentElement.style.getPropertyValue('--walkup-viewport-height')).toBe('');
+  delete window.visualViewport;
+});
+
 describe('screen A', () => {
   test('shows both ways to book and a Back button', () => {
     renderModal();
