@@ -5,6 +5,7 @@ import { ChakraProvider } from '@chakra-ui/react';
 import UIStore from '../context/UIStore';
 import { StoreProvider } from '../context/RootStore';
 import { RideRequestError } from '../services/transport/rideRequestError';
+import genLocales from '../models/locales';
 
 const requestWalkUp = vi.fn();
 const lookupWalkUp = vi.fn();
@@ -180,7 +181,7 @@ describe('the tablet stays blocked unless the server gives a clear answer', () =
     expect(requestWalkUp.mock.calls[1][0].idempotencyKey).not.toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
   });
 
-  test('after a reload the stored key holds only the key, and another rider is freed once the server refuses it', async () => {
+  test('after a reload the stored key holds only the key and stays held after a refusal', async () => {
     requestWalkUp.mockImplementationOnce(() => new Promise(() => {}))
       .mockRejectedValueOnce(new RideRequestError('reused', { status: 422, code: 'KEY_REUSED' }))
       .mockResolvedValueOnce({ id: 'next ride' });
@@ -197,8 +198,9 @@ describe('the tablet stays blocked unless the server gives a clear answer', () =
     show();
     fill('Bea');
     click('Summon Shuttle');
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
-    expect(requestWalkUp.mock.calls[2][0].idempotencyKey).not.toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
+    await screen.findByRole('heading', { name: 'Please ask for help' });
+    expect(requestWalkUp).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(localStorage.getItem('kioskWalkUpPendingKeys'))[0].key).toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
   });
 
   test('after a reload with no clear answer, different details are sent on the stored key and the server decides', async () => {
@@ -213,7 +215,7 @@ describe('the tablet stays blocked unless the server gives a clear answer', () =
     show();
     fill('Bea');
     click('Summon Shuttle');
-    await screen.findByRole('heading', { name: 'This tablet is busy' });
+    await screen.findByRole('heading', { name: 'Please ask for help' });
     expect(requestWalkUp.mock.calls[1][0].idempotencyKey).toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
     expect(onSuccess).not.toHaveBeenCalled();
   });
@@ -265,7 +267,7 @@ describe('a rider who comes back after a reload', () => {
     expect(onSuccess).toHaveBeenCalledWith({ hasEmail: false, datetime: 1700000000000 });
   });
 
-  test('other details after a reload book their own ride on a new key', async () => {
+  test('other details after a reload stop when the saved key was booked', async () => {
     const booked = server();
     show();
     fill();
@@ -275,11 +277,10 @@ describe('a rider who comes back after a reload', () => {
     show();
     fill('Bea');
     click('Summon Shuttle');
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
-    expect(booked.size).toBe(2);
-    const keys = requestWalkUp.mock.calls.map(call => call[0].idempotencyKey);
-    expect(keys[2]).not.toBe(keys[0]);
-    expect(requestWalkUp.mock.calls[2][0].firstName).toBe('Bea');
+    await screen.findByRole('heading', { name: 'Please ask for help' });
+    expect(booked.size).toBe(1);
+    expect(requestWalkUp).toHaveBeenCalledTimes(2);
+    expect(onSuccess).not.toHaveBeenCalled();
   });
 });
 
@@ -380,5 +381,64 @@ describe('a saved key that belongs to another rider', () => {
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
     expect(requestWalkUp).toHaveBeenCalledTimes(2);
     expect(requestWalkUp.mock.calls[1][0].idempotencyKey).toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
+  });
+});
+
+
+describe('a refused key saved across a reload', () => {
+  test.each([401, 503])('stops and holds the key when lookup returns %s', async status => {
+    localStorage.setItem('kioskWalkUpPendingKeys', JSON.stringify([{ key: 'saved-key', ts: Date.now() }]));
+    lookupWalkUp.mockResolvedValueOnce({ state: 'in_progress' })
+      .mockRejectedValueOnce(new RideRequestError('lookup failed', { status }));
+    requestWalkUp.mockRejectedValueOnce(new RideRequestError('reused', { status: 422, code: 'KEY_REUSED' }));
+    show();
+    fill('Bea');
+    click('Summon Shuttle');
+    await screen.findByRole('heading', { name: 'Please ask for help' });
+    expect(screen.getByText('We could not confirm this ride. Please ask for help. Do not book again.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start over' })).toBeTruthy();
+    expect(document.querySelector('[data-test-id="walkup-help-phone"]')).toBeTruthy();
+    expect(requestWalkUp).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(localStorage.getItem('kioskWalkUpPendingKeys'))[0].key).toBe('saved-key');
+  });
+
+  test('a booked refused key stays held after another reload', async () => {
+    localStorage.setItem('kioskWalkUpPendingKeys', JSON.stringify([{ key: 'saved-key', ts: Date.now() }]));
+    lookupWalkUp.mockResolvedValue({ state: 'booked', ride: { id: 'earlier ride' } });
+    requestWalkUp.mockRejectedValueOnce(new RideRequestError('reused', { status: 422, code: 'KEY_REUSED' }));
+    show();
+    fill('Bea');
+    click('Summon Shuttle');
+    await screen.findByRole('heading', { name: 'Please ask for help' });
+    cleanup();
+    Modal = (await import('../components/VerticalTripPlan/WalkUpBookingModal?reload')).default;
+    show();
+    fill('Cam');
+    click('Summon Shuttle');
+    await screen.findByRole('heading', { name: 'This tablet is busy' });
+    expect(requestWalkUp).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(localStorage.getItem('kioskWalkUpPendingKeys'))[0].key).toBe('saved-key');
+  });
+
+  test('a clear not booked answer allows one booking on a new key', async () => {
+    localStorage.setItem('kioskWalkUpPendingKeys', JSON.stringify([{ key: 'saved-key', ts: Date.now() }]));
+    lookupWalkUp.mockResolvedValueOnce({ state: 'in_progress' }).mockResolvedValueOnce({ state: 'not_booked' });
+    requestWalkUp.mockRejectedValueOnce(new RideRequestError('reused', { status: 422, code: 'KEY_REUSED' }))
+      .mockResolvedValueOnce({ id: 'new ride' });
+    show();
+    fill('Bea');
+    click('Summon Shuttle');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(requestWalkUp).toHaveBeenCalledTimes(2);
+    expect(requestWalkUp.mock.calls[0][0].idempotencyKey).toBe('saved-key');
+    expect(requestWalkUp.mock.calls[1][0].idempotencyKey).not.toBe('saved-key');
+  });
+
+  test('the stop message is available in both languages', () => {
+    const copy = genLocales().walkUp;
+    expect(copy.en.adoptedRefusalTitle).toBe('Please ask for help');
+    expect(copy.en.adoptedRefusalText).toBe('We could not confirm this ride. Please ask for help. Do not book again.');
+    expect(copy.es.adoptedRefusalTitle).toBe('Pida ayuda');
+    expect(copy.es.adoptedRefusalText).toBe('No pudimos confirmar este viaje. Pida ayuda. No haga otra reserva.');
   });
 });

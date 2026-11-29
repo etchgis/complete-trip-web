@@ -84,6 +84,11 @@ describe('rides.requestWalkUp', () => {
     await expect(call()).rejects.toMatchObject({ status: 422, code: 'KEY_REUSED', retryable: false, message: 'This key was used for a different request.' });
   });
 
+  test('reads KEY_REUSED from a flat 422 reply', async () => {
+    vi.stubGlobal('fetch', reply(422, { code: 'KEY_REUSED' }));
+    await expect(call()).rejects.toMatchObject({ status: 422, code: 'KEY_REUSED' });
+  });
+
   test('returns the real booked reply, with the ride time', async () => {
     vi.stubGlobal('fetch', captured('booked200'));
     expect(await call()).toEqual(replies.booked200.body);
