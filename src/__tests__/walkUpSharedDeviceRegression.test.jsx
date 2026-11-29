@@ -57,9 +57,10 @@ beforeEach(async () => {
   uiStore.ux = 'kiosk';
   store = { uiStore, trip: { request: { destination: { title: 'Tops', address: '1 Main St', point: { lat: 42.9, lng: -78.8 } } } } };
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   clearPendingBooking();
+  (await import('../components/VerticalTripPlan/WalkUpBookingModal?reload')).clearPendingBooking();
   vi.restoreAllMocks();
   localStorage.clear();
   sessionStorage.clear();
@@ -128,14 +129,14 @@ describe('the next rider on a shared device', () => {
 });
 
 describe('the tablet stays blocked unless the server gives a clear answer', () => {
-  const lostAnswer = async outcome => {
+  const lostAnswer = async (outcome, lookupOutcome) => {
     if (outcome === 'timeout') requestWalkUp.mockImplementationOnce(() => new Promise(() => {}));
     else requestWalkUp.mockRejectedValueOnce(new RideRequestError('reused', { status: 422, code: 'KEY_REUSED' }));
     show();
     fill();
     click('Summon Shuttle');
-    // A lookup that cannot be reached says the connection was lost.
-    if (outcome === 'timeout') await screen.findByText(/could not confirm your ride|may not be booked yet/);
+    if (outcome === 'timeout' && lookupOutcome === 'still in progress') await screen.findByText(/could not confirm your ride/);
+    else if (outcome === 'timeout') await screen.findByText(/may not be booked yet/);
     else await screen.findByRole('heading', { name: 'We could not confirm your ride' });
   };
 
@@ -147,7 +148,7 @@ describe('the tablet stays blocked unless the server gives a clear answer', () =
     ['KEY_REUSED', 'no answer', () => lookupWalkUp.mockRejectedValue(new Error('offline'))],
   ])('a different rider cannot book after %s with %s', async (outcome, _name, answer) => {
     answer();
-    await lostAnswer(outcome);
+    await lostAnswer(outcome, _name);
     click('Close');
     fill('Bea');
     click('Summon Shuttle');
@@ -164,7 +165,7 @@ describe('the tablet stays blocked unless the server gives a clear answer', () =
     click('Summon Shuttle');
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
     expect(requestWalkUp).toHaveBeenCalledTimes(1);
-    expect(lookupWalkUp).toHaveBeenCalledWith({ idempotencyKey: requestWalkUp.mock.calls[0][0].idempotencyKey });
+    expect(lookupWalkUp).toHaveBeenCalledWith({ idempotencyKey: requestWalkUp.mock.calls[0][0].idempotencyKey, signal: expect.any(AbortSignal) });
   });
 
   test('a key the server closed as not booked is not reused by Try again', async () => {
@@ -253,7 +254,7 @@ describe('a rider who comes back after a reload', () => {
     show();
     fill();
     click('Summon Shuttle');
-    await screen.findByText(/could not confirm your ride/);
+    await screen.findByText(/may not be booked yet/);
     await reload(booked);
     show();
     fill();
@@ -269,7 +270,7 @@ describe('a rider who comes back after a reload', () => {
     show();
     fill();
     click('Summon Shuttle');
-    await screen.findByText(/could not confirm your ride/);
+    await screen.findByText(/may not be booked yet/);
     await reload(booked);
     show();
     fill('Bea');

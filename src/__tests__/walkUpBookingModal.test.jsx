@@ -10,12 +10,13 @@ import WalkUpBookingModal, { BOOKING_KEY_MAX_AGE_MS, WALKUP_IDLE_MS, clearPendin
 import { RideRequestError } from '../services/transport/rideRequestError';
 
 const requestWalkUp = vi.fn();
+const lookupWalkUp = vi.fn();
 const verdict = vi.fn();
 
 vi.mock('../services/transport/rides', async () => {
   const errors = await import('../services/transport/rideRequestError');
   return {
-    default: { requestWalkUp: (...args) => requestWalkUp(...args) },
+    default: { requestWalkUp: (...args) => requestWalkUp(...args), lookupWalkUp: (...args) => lookupWalkUp(...args) },
     ...errors,
   };
 });
@@ -81,6 +82,8 @@ beforeEach(() => {
   onChoosePin = vi.fn();
   clearPendingBooking();
   requestWalkUp.mockReset();
+  lookupWalkUp.mockReset();
+  lookupWalkUp.mockResolvedValue({ state: 'in_progress' });
   verdict.mockReset();
   verdict.mockResolvedValue('available');
 });
@@ -828,8 +831,8 @@ describe('booking key and leftovers', () => {
     expect(requestWalkUp).toHaveBeenCalledTimes(1);
   });
 
-  test('an expired uncertain booking is not sent with a fresh key', async () => {
-    requestWalkUp.mockRejectedValue(new RideRequestError('uncertain', { status: 503, retryable: true }));
+  test('an expired uncertain booking gets a fresh key', async () => {
+    requestWalkUp.mockRejectedValueOnce(new RideRequestError('uncertain', { status: 503, retryable: true })).mockResolvedValueOnce({ id: 'ride' });
     renderModal();
     goToCheck();
     click('Summon Shuttle');
@@ -838,8 +841,9 @@ describe('booking key and leftovers', () => {
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now + BOOKING_KEY_MAX_AGE_MS + 1);
     try {
       click('Try again anyway');
-      await screen.findByRole('heading', { name: 'We could not confirm your ride' });
-      expect(requestWalkUp).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+      expect(requestWalkUp).toHaveBeenCalledTimes(2);
+      expect(requestWalkUp.mock.calls[1][0].idempotencyKey).not.toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
     } finally {
       clock.mockRestore();
     }

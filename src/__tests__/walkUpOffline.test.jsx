@@ -110,11 +110,83 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   clearPendingBooking();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   localStorage.clear();
 });
 
 describe('the network drops in the middle of a booking', () => {
+  test('a second drop after an in-progress answer reaches help', async () => {
+    const world = makeWorld();
+    world.up = false;
+    show({ offlineHelpMs: 250 });
+    fill();
+    click('Summon Shuttle');
+    await screen.findByText(OFFLINE_TEXT);
+    lookupWalkUp.mockResolvedValueOnce({ state: 'in_progress' });
+    fireEvent(window, new Event('online'));
+    await screen.findByText(/still being booked/);
+    click('Try again anyway');
+    await screen.findByText(OFFLINE_TEXT);
+    await screen.findByText(STILL_OFFLINE, {}, { timeout: 3000 });
+  });
+
+  test.each([401, 503, 200])('lookup error %s reaches the help path', async status => {
+    requestWalkUp.mockRejectedValue(new RideRequestError('offline', { retryable: true }));
+    lookupWalkUp.mockRejectedValue(new RideRequestError('lookup failed', { status, retryable: true }));
+    show({ offlineHelpMs: 200 });
+    fill();
+    click('Summon Shuttle');
+    await screen.findByText(OFFLINE_TEXT);
+    await screen.findByText(STILL_OFFLINE, {}, { timeout: 3000 });
+  });
+
+  test('timed out and closed lookups abort and do not overlap', async () => {
+    requestWalkUp.mockRejectedValue(new RideRequestError('offline', { retryable: true }));
+    let active = 0;
+    let maxActive = 0;
+    const signals = [];
+    vi.stubGlobal('fetch', vi.fn((url, { signal }) => new Promise((resolve, reject) => {
+      signals.push(signal);
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      signal?.addEventListener('abort', () => { active -= 1; reject(new Error('aborted')); });
+    })));
+    lookupWalkUp.mockImplementation(({ signal }) => fetch('/status', { signal }));
+    show({ offlinePollMs: 10, requestTimeoutMs: 50 });
+    fill();
+    click('Summon Shuttle');
+    await screen.findByText(OFFLINE_TEXT);
+    await waitFor(() => expect(signals.length).toBeGreaterThan(1));
+    click('Close');
+    expect(signals.every(signal => signal?.aborted)).toBe(true);
+    expect(maxActive).toBe(1);
+    fill('Bea');
+    click('Summon Shuttle');
+    await screen.findByRole('heading', { name: 'This tablet is busy' });
+    expect(maxActive).toBe(1);
+  });
+
+  test('expired entries leave room for new riders at capacity', async () => {
+    const { pruneExpiredBookings, BOOKING_KEY_MAX_AGE_MS } = await import('../components/VerticalTripPlan/WalkUpBookingModal');
+    const entries = new Map(Array.from({ length: 100 }, (_, i) => [`rider${i}`, { key: `key${i}`, ts: 1 }]));
+    pruneExpiredBookings(entries, BOOKING_KEY_MAX_AGE_MS + 2);
+    expect(entries.size).toBe(0);
+  });
+
+  test('the same rider can book after the key expires', async () => {
+    const { BOOKING_KEY_MAX_AGE_MS } = await import('../components/VerticalTripPlan/WalkUpBookingModal');
+    const world = makeWorld();
+    await dropAndSummon(world, 'drop');
+    const now = Date.now;
+    vi.spyOn(Date, 'now').mockImplementation(() => now() + BOOKING_KEY_MAX_AGE_MS + 1);
+    click('Close');
+    world.restore();
+    fill();
+    click('Summon Shuttle');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(requestWalkUp.mock.calls[1][0].idempotencyKey).not.toBe(requestWalkUp.mock.calls[0][0].idempotencyKey);
+  }, 15000);
   test('(a) a request that waits through the drop books once and the ride shows once', async () => {
     const world = makeWorld();
     await dropAndSummon(world, 'hang');
@@ -231,6 +303,7 @@ describe('the network drops in the middle of a booking', () => {
 describe('words for the dropped network', () => {
   test('(g) every new string exists in English and Spanish and the timing constants are set', async () => {
     const copy = genLocales().walkUp;
+    expect(copy.es.offlineText).toBe('Puede que su viaje no esté reservado. Espere aquí. Vamos a revisarlo.');
     for (const key of ['offlineTitle', 'offlineText', 'offlineLongTitle', 'offlineLongText']) {
       expect(typeof copy.en[key]).toBe('string');
       expect(typeof copy.es[key]).toBe('string');

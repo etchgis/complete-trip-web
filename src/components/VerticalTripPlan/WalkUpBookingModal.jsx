@@ -8,7 +8,6 @@ import { v4 as uuidv4 } from 'uuid';
 import { useStore } from '../../context/RootStore';
 import useTranslation from '../../models/useTranslation';
 import rides, { GATE_REFUSAL_CODES } from '../../services/transport/rides';
-import { RideRequestError } from '../../services/transport/rideRequestError';
 import { DEMO_TIMEOUT_MS } from '../../services/transport/demoRides';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import { TABLET_SCREEN_HEIGHT, isTabletKiosk, kioskHasOwnKeyboard } from '../../models/kiosk-layout';
@@ -80,12 +79,21 @@ const readStoredBookings = now => {
 };
 
 export const clearPendingBooking = () => {
+  for (const watcher of offlineWatchers.values()) watcher.stop();
+  cancelLookups();
   pendingBookings.clear();
   writeStored([]);
 };
 
+export const pruneExpiredBookings = (bookings, now) => {
+  for (const [sig, booking] of bookings) {
+    if (now - booking.ts > BOOKING_KEY_MAX_AGE_MS) bookings.delete(sig);
+  }
+};
+
 // Clear only the entry for this key after a confirmed outcome.
 const clearSubmittedBooking = key => {
+  stopOfflineWatch(key);
   for (const [sig, booking] of pendingBookings) {
     if (booking.key === key) pendingBookings.delete(sig);
   }
@@ -99,31 +107,42 @@ const clearSubmittedBooking = key => {
 export const OFFLINE_POLL_MS = 10000;
 export const OFFLINE_HELP_MS = 100000;
 
-// True when a failure means the network did not carry the call, as opposed to
-// the server answering with an error.
-const isNetworkFailure = e =>
-  e === NO_ANSWER || (e instanceof RideRequestError && e.retryable && e.status == null);
+let activeLookup = null;
+let lookupGeneration = 0;
+const cancelLookups = () => {
+  lookupGeneration += 1;
+  activeLookup?.controller.abort();
+};
 
-const browserIsOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
-
-// One lookup of a booking key. `answer` is set only for a clear "booked" or
-// "not booked". `down` says the network did not carry the call.
 const lookupOnce = async (key, ms) => {
-  let timer;
-  try {
-    const answer = await Promise.race([
-      rides.lookupWalkUp({ idempotencyKey: key }),
-      new Promise((resolve, reject) => {
-        timer = setTimeout(() => reject(NO_ANSWER), ms);
-      }),
-    ]);
-    const clear = answer?.state === 'booked' || answer?.state === 'not_booked';
-    return { answer: clear ? answer : null, down: false };
-  } catch (e) {
-    return { answer: null, down: isNetworkFailure(e) || browserIsOffline() };
-  } finally {
-    clearTimeout(timer);
+  const generation = lookupGeneration;
+  while (activeLookup) {
+    const current = activeLookup;
+    const result = await current.promise;
+    if (generation !== lookupGeneration) return { answer: null, down: true };
+    if (current.key === key) return result;
   }
+  const controller = new AbortController();
+  const current = { key, controller };
+  current.promise = (async () => {
+    const timer = setTimeout(() => controller.abort(), ms);
+    try {
+      const answer = await Promise.race([
+        Promise.resolve().then(() => rides.lookupWalkUp({ idempotencyKey: key, signal: controller.signal })),
+        new Promise((resolve, reject) => controller.signal.addEventListener('abort', () => reject(NO_ANSWER), { once: true })),
+      ]);
+      if (answer?.state === 'in_progress') return { answer: null, down: false };
+      if (answer?.state === 'booked' || answer?.state === 'not_booked') return { answer, down: false };
+      return { answer: null, down: true };
+    } catch (e) {
+      return { answer: null, down: true };
+    } finally {
+      clearTimeout(timer);
+      if (activeLookup === current) activeLookup = null;
+    }
+  })();
+  activeLookup = current;
+  return current.promise;
 };
 
 // One watcher per key, kept outside the form so it keeps asking after the
@@ -140,10 +159,7 @@ const isHeld = booking => [...pendingBookings.values()].some(item => item.key ==
 
 const watchOffline = (booking, { lookupMs, pollMs, helpMs, listener }) => {
   const existing = offlineWatchers.get(booking.key);
-  if (existing) {
-    existing.listener = listener;
-    return;
-  }
+  if (existing) existing.stop();
   const watcher = { listener, busy: false, stopped: false, reachable: false };
   let poll;
   let help;
@@ -162,15 +178,22 @@ const watchOffline = (booking, { lookupMs, pollMs, helpMs, listener }) => {
       return;
     }
     if (answer) {
+      const callback = watcher.listener;
       watcher.stop();
-      watcher.listener.onAnswer(answer);
+      if (callback) callback.onAnswer(answer);
+      else if (answer.state === 'not_booked') clearSubmittedBooking(booking.key);
     } else if (Date.now() - booking.ts > BOOKING_KEY_MAX_AGE_MS) {
+      const callback = watcher.listener;
       watcher.stop();
-      watcher.listener.onExpired();
+      callback?.onExpired();
     } else if (!down && !watcher.reachable) {
       // The server answers but has not finished this booking.
       watcher.reachable = true;
-      watcher.listener.onReachable();
+      const callback = watcher.listener;
+      if (callback) {
+        watcher.stop();
+        callback.onReachable();
+      }
     }
   };
   watcher.stop = () => {
@@ -178,14 +201,17 @@ const watchOffline = (booking, { lookupMs, pollMs, helpMs, listener }) => {
     clearInterval(poll);
     clearTimeout(help);
     window.removeEventListener('online', check);
+    watcher.listener = null;
+    if (activeLookup?.key === booking.key) activeLookup.controller.abort();
     offlineWatchers.delete(booking.key);
   };
   offlineWatchers.set(booking.key, watcher);
   poll = setInterval(check, pollMs);
   help = setTimeout(() => {
-    if (!watcher.stopped && !watcher.reachable) watcher.listener.onLong();
+    if (!watcher.stopped && !watcher.reachable) watcher.listener?.onLong();
   }, helpMs);
   window.addEventListener('online', check);
+  return () => { if (watcher.listener === listener) watcher.listener = null; cancelLookups(); };
 };
 
 // A small one-way digest (cyrb53). It is not for security; it only lets us tell
@@ -336,6 +362,7 @@ const WalkUpBookingModal = observer(({
   const sendingRef = useRef(null);
   const idleTimerRef = useRef(null);
   const restartIdleRef = useRef(null);
+  const detachWatcherRef = useRef(null);
 
   const usesKeyboardStore = ux === 'kiosk' && !kioskHasOwnKeyboard;
 
@@ -347,6 +374,9 @@ const WalkUpBookingModal = observer(({
   };
 
   const reset = () => {
+    detachWatcherRef.current?.();
+    detachWatcherRef.current = null;
+    cancelLookups();
     sessionRef.current += 1;
     sendingRef.current = null;
     setStep('choose');
@@ -370,7 +400,12 @@ const WalkUpBookingModal = observer(({
   useEffect(() => {
     if (isOpen) reset();
     else setKeyboardType('default');
-    return () => { sessionRef.current += 1; };
+    return () => {
+      sessionRef.current += 1;
+      detachWatcherRef.current?.();
+      detachWatcherRef.current = null;
+      cancelLookups();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
@@ -617,6 +652,13 @@ const WalkUpBookingModal = observer(({
         request.passengers,
       ]));
       const now = Date.now();
+      for (const booking of pendingBookings.values()) {
+        if (now - booking.ts > BOOKING_KEY_MAX_AGE_MS) {
+          stopOfflineWatch(booking.key);
+          forgetKey(booking.key);
+        }
+      }
+      pruneExpiredBookings(pendingBookings, now);
       let pendingBooking = pendingBookings.get(sig);
       if (!pendingBooking) {
         // An earlier booking that is still unresolved may belong to this rider,
@@ -766,16 +808,14 @@ const WalkUpBookingModal = observer(({
             setStep('check');
             return;
           }
-          // The network is down. The tablet keeps asking and says so plainly.
-          // It never offers to book again; a lookup that says "booked" sends
-          // the same key again, and only a 200 from the booking route counts.
+          // A lookup failed. The tablet keeps asking and offers help.
           if (!answer && down) {
             pendingBooking.uncertain = true;
             pendingBooking.lost = true;
             setNotice(null);
             setStep('offline');
             restartIdleRef.current?.();
-            watchOffline(pendingBooking, {
+            detachWatcherRef.current = watchOffline(pendingBooking, {
               lookupMs: timeoutMs,
               pollMs: offlinePollMs,
               helpMs: offlineHelpMs,
