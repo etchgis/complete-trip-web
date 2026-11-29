@@ -138,7 +138,7 @@ export const WalkUpLayoutStyles = () => (
   <Global styles={{
     ':root': { '--walkup-fallback-height': '100vh', '@supports (height: 100dvh)': { '--walkup-fallback-height': '100dvh' } },
     '@media (max-height: 800px)': {
-      '.walkup-close': { minHeight: '56px !important', minWidth: '56px !important', top: '8px !important', right: '8px !important' },
+      '.walkup-close': { minHeight: '56px !important', minWidth: '56px !important' },
       '.walkup-footer': { paddingTop: '4px', paddingBottom: '8px' },
       '.walkup-footer > div': { gap: '4px !important' },
       '.walkup-footer button': { minHeight: '56px !important', paddingTop: '4px', paddingBottom: '4px' },
