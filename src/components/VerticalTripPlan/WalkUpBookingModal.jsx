@@ -15,7 +15,7 @@ import { isWalkUpDemoActive } from '../../models/kiosk-walkup';
 import { checkServiceAvailability } from '../../hooks/useServiceAvailability';
 import config from '../../config';
 import DemoBanner, { DEMO_BANNER_HEIGHT } from './DemoBanner';
-import { BigKeyboardStyles, bigFormProps, getSizes } from './walkUpLayout';
+import { BigKeyboardStyles, bigFormProps, getSizes, useVisualViewport, WalkUpLayoutStyles } from './walkUpLayout';
 
 // Two minutes with no touch on any of these screens clears what was typed and
 // closes the form, so the next person at a shared device starts fresh.
@@ -341,6 +341,7 @@ const WalkUpBookingModal = observer(({
   offlinePollMs = OFFLINE_POLL_MS,
   offlineHelpMs = OFFLINE_HELP_MS,
 }) => {
+  useVisualViewport(isOpen);
   const timeoutMs = requestTimeoutMs ?? (isWalkUpDemoActive() ? DEMO_TIMEOUT_MS : WALKUP_REQUEST_TIMEOUT_MS);
   const { ux, ui, activeInput, setKeyboardActiveInput, setKeyboardInputValue, getKeyboardInputValue, onScreenKeyboardInput, setKeyboardType } = useStore().uiStore;
   const { trip } = useStore();
@@ -970,14 +971,9 @@ const WalkUpBookingModal = observer(({
     reset();
   };
 
-  const body = () => {
+  const actions = () => {
     switch (step) {
-      case 'choose':
-        return (
-          <>
-            {heading}
-            <Text fontSize={sz.body} mb={sz.gap}>{t('walkUp.chooseHint')}</Text>
-            <VStack spacing={sz.big ? sz.gap + 2 : sz.gap} w="100%">
+      case 'choose': return  (<VStack spacing={sz.big ? sz.gap + 2 : sz.gap} w="100%">
               <ActionButton primary minH={sz.chooseH} onClick={() => { reset(); onChoosePin(); }} data-test-id="walkup-use-pin">{t('walkUp.havePin')}</ActionButton>
               <ActionButton minH={sz.chooseH} onClick={() => setStep('name')} data-test-id="walkup-use-name">
                 <Box>
@@ -986,36 +982,12 @@ const WalkUpBookingModal = observer(({
                 </Box>
               </ActionButton>
               <ActionButton variant="ghost" onClick={closeAll} data-test-id="walkup-back">{t('walkUp.back')}</ActionButton>
-            </VStack>
-          </>
-        );
-      case 'name':
-        return (
-          <Box
-            w="100%"
-            onKeyDown={e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); submitName(); } }}
-          >
-            {heading}
-            <Text fontSize={sz.body} mb={sz.gap}>{t('walkUp.nameHint')}</Text>
-            <Field label={t('walkUp.firstName')} error={errors.first} {...fieldProps('first', { autoComplete: 'off' })} />
-            <Field label={t('walkUp.lastName')} error={errors.last} {...fieldProps('last')} />
-            <Field label={t('walkUp.phone')} hint={t('walkUp.phoneHint')} error={errors.phone} {...fieldProps('phone')} />
-            <VStack spacing={sz.gap} w="100%">
+            </VStack>);
+      case 'name': return  (<VStack spacing={sz.gap} w="100%">
               <ActionButton primary onClick={submitName} data-test-id="walkup-next">{t('walkUp.next')}</ActionButton>
               <ActionButton onClick={() => setStep('choose')} data-test-id="walkup-back">{t('walkUp.back')}</ActionButton>
-            </VStack>
-          </Box>
-        );
-      case 'app':
-        return (
-          <Box
-            w="100%"
-            onKeyDown={e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); submitEmail(); } }}
-          >
-            {heading}
-            <Text fontSize={sz.body} mb={sz.gap}>{t('walkUp.appText')}</Text>
-            <Field label={t('walkUp.email')} hint={t('walkUp.emailConsent')} error={errors.email} {...fieldProps('email')} />
-            <VStack spacing={sz.gap} w="100%">
+            </VStack>);
+      case 'app': return  (<VStack spacing={sz.gap} w="100%">
               {/* Next only shows once the email is valid. It keeps its space while
                   hidden so Skip never moves, and visibility hidden also removes it
                   from the Tab order and from screen readers. */}
@@ -1031,7 +1003,73 @@ const WalkUpBookingModal = observer(({
                 data-test-id="walkup-skip"
               >{t('walkUp.skip')}</ActionButton>
               <ActionButton onClick={() => { setErrors({}); setStep('name'); }} data-test-id="walkup-back">{t('walkUp.back')}</ActionButton>
-            </VStack>
+            </VStack>);
+      case 'check':
+      case 'calling': {
+        const calling = step === 'calling';
+        return  (<VStack spacing={sz.gap} w="100%" sx={sz.big && notice === t('walkUp.notBooked') ? {
+              flexDirection: 'row',
+              gap: '16px',
+              '& > :not(style) ~ :not(style)': { marginTop: 0 },
+            } : undefined}>
+              <ActionButton primary onClick={callShuttle} isDisabled={calling} isLoading={calling} data-test-id="walkup-call">
+                {retryAnyway ? t('tripWizard.summonShuttleRetry') : t('walkUp.callShuttle')}
+              </ActionButton>
+              <ActionButton onClick={() => { attemptRef.current += 1; setNotice(null); setStep('name'); }} isDisabled={calling} data-test-id="walkup-change">
+                {t('walkUp.changeSomething')}
+              </ActionButton>
+            </VStack>);
+      }
+      case 'gate': return  (<VStack spacing={sz.gap} w="100%">
+              <ActionButton primary onClick={closeAll} data-test-id="walkup-other-ways">{t('walkUp.seeOtherWays')}</ActionButton>
+              <ActionButton onClick={startOver} data-test-id="walkup-start-over">{t('walkUp.startOver')}</ActionButton>
+            </VStack>);
+      case 'problem': return  (<VStack spacing={sz.gap} w="100%">
+              {problem !== 'wait' && problem !== 'keyReused' && problem !== 'busy' && problem !== 'offlineLong' && problem !== 'adoptedRefusal' && (
+                <ActionButton primary onClick={() => (problem === 'couldNot' ? setStep('name') : goCheck())} data-test-id="walkup-try-again">
+                  {t('walkUp.tryAgain')}
+                </ActionButton>
+              )}
+              <ActionButton primary={problem === 'wait'} onClick={startOver} data-test-id="walkup-start-over">{t('walkUp.startOver')}</ActionButton>
+            </VStack>);
+      default: return null;
+    }
+  };
+
+  const body = () => {
+    switch (step) {
+      case 'choose':
+        return (
+          <>
+            {heading}
+            <Text fontSize={sz.body} mb={sz.gap}>{t('walkUp.chooseHint')}</Text>
+
+          </>
+        );
+      case 'name':
+        return (
+          <Box
+            w="100%"
+            onKeyDown={e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); submitName(); } }}
+          >
+            {heading}
+            <Text fontSize={sz.body} mb={sz.gap}>{t('walkUp.nameHint')}</Text>
+            <Field label={t('walkUp.firstName')} error={errors.first} {...fieldProps('first', { autoComplete: 'off' })} />
+            <Field label={t('walkUp.lastName')} error={errors.last} {...fieldProps('last')} />
+            <Field label={t('walkUp.phone')} hint={t('walkUp.phoneHint')} error={errors.phone} {...fieldProps('phone')} />
+
+          </Box>
+        );
+      case 'app':
+        return (
+          <Box
+            w="100%"
+            onKeyDown={e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); submitEmail(); } }}
+          >
+            {heading}
+            <Text fontSize={sz.body} mb={sz.gap}>{t('walkUp.appText')}</Text>
+            <Field label={t('walkUp.email')} hint={t('walkUp.emailConsent')} error={errors.email} {...fieldProps('email')} />
+
           </Box>
         );
       case 'check':
@@ -1058,18 +1096,7 @@ const WalkUpBookingModal = observer(({
             <Box role="status" aria-live="polite" fontSize={sz.body} fontWeight="bold" mb={sz.big ? 4 : 3}>
               {calling ? t('walkUp.calling') : ''}
             </Box>
-            <VStack spacing={sz.gap} w="100%" sx={sz.big && notice === t('walkUp.notBooked') ? {
-              flexDirection: 'row',
-              gap: '16px',
-              '& > :not(style) ~ :not(style)': { marginTop: 0 },
-            } : undefined}>
-              <ActionButton primary onClick={callShuttle} isDisabled={calling} isLoading={calling} data-test-id="walkup-call">
-                {retryAnyway ? t('tripWizard.summonShuttleRetry') : t('walkUp.callShuttle')}
-              </ActionButton>
-              <ActionButton onClick={() => { attemptRef.current += 1; setNotice(null); setStep('name'); }} isDisabled={calling} data-test-id="walkup-change">
-                {t('walkUp.changeSomething')}
-              </ActionButton>
-            </VStack>
+
           </Box>
         );
       }
@@ -1092,10 +1119,7 @@ const WalkUpBookingModal = observer(({
           <Box w="100%">
             {heading}
             <Text role="alert" fontSize={sz.body} mb={sz.gap + 2}>{gateText}</Text>
-            <VStack spacing={sz.gap} w="100%">
-              <ActionButton primary onClick={closeAll} data-test-id="walkup-other-ways">{t('walkUp.seeOtherWays')}</ActionButton>
-              <ActionButton onClick={startOver} data-test-id="walkup-start-over">{t('walkUp.startOver')}</ActionButton>
-            </VStack>
+
           </Box>
         );
       case 'problem': {
@@ -1124,14 +1148,7 @@ const WalkUpBookingModal = observer(({
                 </Text>
               )}
             </Box>
-            <VStack spacing={sz.gap} w="100%">
-              {problem !== 'wait' && problem !== 'keyReused' && problem !== 'busy' && problem !== 'offlineLong' && problem !== 'adoptedRefusal' && (
-                <ActionButton primary onClick={() => (problem === 'couldNot' ? setStep('name') : goCheck())} data-test-id="walkup-try-again">
-                  {t('walkUp.tryAgain')}
-                </ActionButton>
-              )}
-              <ActionButton primary={problem === 'wait'} onClick={startOver} data-test-id="walkup-start-over">{t('walkUp.startOver')}</ActionButton>
-            </VStack>
+
           </Box>
         );
       }
@@ -1142,6 +1159,7 @@ const WalkUpBookingModal = observer(({
 
   return (
     <>
+      <WalkUpLayoutStyles />
       <DemoBanner />
       {bigKeyboard && <BigKeyboardStyles />}
       <Flex
@@ -1153,8 +1171,16 @@ const WalkUpBookingModal = observer(({
         zIndex={3}
         boxShadow="md"
         {...tabletProps}
+        className="walkup-dialog"
+        flexDirection="column"
+        overflow="hidden"
+        alignItems="stretch"
+        padding="0"
+        height={isTabletKiosk ? 'var(--walkup-viewport-height, var(--walkup-fallback-height, 100vh))' : tabletProps.h}
+        top={isTabletKiosk ? 'var(--walkup-viewport-top, 0px)' : tabletProps.top}
       >
         <IconButton
+            className="walkup-close"
           onClick={closeAll}
           aria-label={t('global.close')}
           icon={<CloseIcon />}
@@ -1167,8 +1193,13 @@ const WalkUpBookingModal = observer(({
           fontSize={sz.big ? '28px' : undefined}
           data-test-id="walkup-close"
         />
-        <Box w="100%" maxW={sz.maxW} mx="auto" mt={sz.big ? 14 : isTabletKiosk ? 6 : 0}>
-          {body()}
+        <Box className="walkup-scroll" flex="1 1 auto" minH="0" overflowY="auto" w="100%">
+          <Box w="100%" maxW={sz.maxW} mx="auto" px={6} pt={sz.big ? 20 : 14}>
+            {body()}
+          </Box>
+        </Box>
+        <Box className="walkup-footer" flex="0 0 auto" w="100%" maxW={sz.maxW} mx="auto" px={6} pb={4} pt={2}>
+          {actions()}
         </Box>
       </Flex>
     </>

@@ -1,5 +1,6 @@
 // Sizes shared by the walk-up screens on the shared tablet and the large shared screen.
 import { Global } from '@emotion/react';
+import { useEffect } from 'react';
 import { isTabletKiosk } from '../../models/kiosk-layout';
 
 // Screens at least this wide (the shared tablet and the large shared screen)
@@ -110,4 +111,38 @@ export const BigKeyboardStyles = () => (
       '[data-test-id="keyboard"] .hg-row': { marginBottom: '8px !important' },
     }}
   />
+);
+
+// Keep the dialog within the part of the screen above the device keyboard.
+export const useVisualViewport = isOpen => {
+  useEffect(() => {
+    if (!isOpen || !window.visualViewport) return undefined;
+    const viewport = window.visualViewport;
+    const update = () => {
+      document.documentElement.style.setProperty('--walkup-viewport-height', `${viewport.height}px`);
+      document.documentElement.style.setProperty('--walkup-viewport-top', `${viewport.offsetTop}px`);
+    };
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+      document.documentElement.style.removeProperty('--walkup-viewport-height');
+      document.documentElement.style.removeProperty('--walkup-viewport-top');
+    };
+  }, [isOpen]);
+};
+
+export const WalkUpLayoutStyles = () => (
+  <Global styles={{
+    ':root': { '--walkup-fallback-height': '100vh', '@supports (height: 100dvh)': { '--walkup-fallback-height': '100dvh' } },
+    '@media (max-height: 800px)': {
+      '.walkup-close': { minHeight: '56px !important', minWidth: '56px !important', top: '8px !important', right: '8px !important' },
+      '.walkup-footer': { paddingTop: '4px', paddingBottom: '8px' },
+      '.walkup-footer > div': { gap: '4px !important' },
+      '.walkup-footer button': { minHeight: '56px !important', paddingTop: '4px', paddingBottom: '4px' },
+      '.walkup-footer > div > :not(style) ~ :not(style)': { marginTop: '0 !important' },
+    },
+  }} />
 );

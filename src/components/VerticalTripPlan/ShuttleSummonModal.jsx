@@ -16,7 +16,7 @@ import config from '../../config';
 import { isWalkUpDemoActive } from '../../models/kiosk-walkup';
 import { DEMO_TIMEOUT_MS } from '../../services/transport/demoRides';
 import DemoBanner, { DEMO_BANNER_HEIGHT } from './DemoBanner';
-import { BigKeyboardStyles, bigFormProps, getSizes } from './walkUpLayout';
+import { BigKeyboardStyles, bigFormProps, getSizes, useVisualViewport, WalkUpLayoutStyles } from './walkUpLayout';
 
 // Large touch targets, used when the form is opened from the name and phone choice.
 const bigButton = { minH: isTabletKiosk ? '56px' : '64px', fontSize: '20px' };
@@ -73,7 +73,8 @@ const ShuttleSummonModal = observer(({
   // Optional. When given, a Back button returns to the screen that opened this form.
   onBack
 }) => {
-  const { ux, activeInput, setKeyboardActiveInput, setKeyboardInputValue, getKeyboardInputValue, onScreenKeyboardInput, setKeyboardType } = useStore().uiStore;
+  useVisualViewport(isOpen);
+  const { ux, ui, activeInput, setKeyboardActiveInput, setKeyboardInputValue, getKeyboardInputValue, onScreenKeyboardInput, setKeyboardType } = useStore().uiStore;
   const { trip } = useStore();
   const { t } = useTranslation();
   
@@ -453,13 +454,13 @@ const ShuttleSummonModal = observer(({
 
   return (
     <>
+    <WalkUpLayoutStyles />
     <DemoBanner />
     {bigKeyboard && <BigKeyboardStyles />}
     <Flex
       background={'white'}
       position={'absolute'}
       zIndex={3}
-      top={`${kioskBottomHeight + headerHeight + 20}px`}
       left="50%"
       transform="translate(-50%, -50%)"
       h="500px"
@@ -467,14 +468,21 @@ const ShuttleSummonModal = observer(({
       paddingX={'40px'}
       paddingTop={'110px'}
       paddingBottom={'60px'}
-      alignItems={'center'}
-      justifyContent={'center'}
       borderRadius={'md'}
       boxShadow={'md'}
       {...tabletFormProps}
       {...bigProps}
+      className="walkup-dialog"
+      flexDirection="column"
+      alignItems="stretch"
+      justifyContent="flex-start"
+      overflow="hidden"
+      padding="0"
+      height={isTabletKiosk ? 'var(--walkup-viewport-height, var(--walkup-fallback-height, 100vh))' : (bigProps.h || tabletFormProps.h || '500px')}
+      top={isTabletKiosk ? 'var(--walkup-viewport-top, 0px)' : (bigProps.top || tabletFormProps.top || `${kioskBottomHeight + headerHeight + 20}px`)}
     >
       <IconButton
+        className="walkup-close"
         onClick={onClose}
         aria-label={t('global.close')}
         icon={<CloseIcon />}
@@ -487,11 +495,13 @@ const ShuttleSummonModal = observer(({
         fontSize={big ? '28px' : undefined}
         data-test-id="shuttle-modal-close"
       />
+      <Box className="walkup-scroll" flex="1 1 auto" minH="0" overflowY="auto" w="100%">
       <Box
         w={isTabletKiosk || big ? '100%' : undefined}
         maxW={big ? sz.maxW : isTabletKiosk ? '500px' : undefined}
         m={big ? '0 auto' : isTabletKiosk ? 'auto' : undefined}
-        mt={big ? 14 : undefined}
+        mt={big ? 14 : 12}
+        px={6}
       >
         <Text
           role="alert"
@@ -592,6 +602,10 @@ const ShuttleSummonModal = observer(({
             </Center>
           </FormControl>
 
+        </VStack>
+      </Box>
+      </Box>
+      <VStack className="walkup-footer" flex="0 0 auto" w="100%" maxW={big ? sz.maxW : '500px'} mx="auto" px={6} pb={4} pt={2} spacing={2}>
           <Button
             variant={'brand'}
             width={'100%'}
@@ -618,8 +632,7 @@ const ShuttleSummonModal = observer(({
               {t('walkUp.back')}
             </Button>
           )}
-        </VStack>
-      </Box>
+      </VStack>
     </Flex>
     </>
   );
