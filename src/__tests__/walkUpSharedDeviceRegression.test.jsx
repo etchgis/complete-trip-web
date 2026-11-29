@@ -134,7 +134,8 @@ describe('the tablet stays blocked unless the server gives a clear answer', () =
     show();
     fill();
     click('Summon Shuttle');
-    if (outcome === 'timeout') await screen.findByText(/could not confirm your ride/);
+    // A lookup that cannot be reached says the connection was lost.
+    if (outcome === 'timeout') await screen.findByText(/could not confirm your ride|may not be booked yet/);
     else await screen.findByRole('heading', { name: 'We could not confirm your ride' });
   };
 

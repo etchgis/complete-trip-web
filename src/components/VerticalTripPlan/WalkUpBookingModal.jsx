@@ -8,6 +8,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { useStore } from '../../context/RootStore';
 import useTranslation from '../../models/useTranslation';
 import rides, { GATE_REFUSAL_CODES } from '../../services/transport/rides';
+import { RideRequestError } from '../../services/transport/rideRequestError';
 import { DEMO_TIMEOUT_MS } from '../../services/transport/demoRides';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import { TABLET_SCREEN_HEIGHT, isTabletKiosk, kioskHasOwnKeyboard } from '../../models/kiosk-layout';
@@ -81,6 +82,110 @@ const readStoredBookings = now => {
 export const clearPendingBooking = () => {
   pendingBookings.clear();
   writeStored([]);
+};
+
+// Clear only the entry for this key after a confirmed outcome.
+const clearSubmittedBooking = key => {
+  for (const [sig, booking] of pendingBookings) {
+    if (booking.key === key) pendingBookings.delete(sig);
+  }
+  forgetKey(key);
+};
+
+// While the store network is down the tablet asks the server again every 10
+// seconds and whenever the browser says the network is back. After 100 seconds
+// the screen tells the rider to ask for help; the idle timer ends the screen at
+// 120 seconds.
+export const OFFLINE_POLL_MS = 10000;
+export const OFFLINE_HELP_MS = 100000;
+
+// True when a failure means the network did not carry the call, as opposed to
+// the server answering with an error.
+const isNetworkFailure = e =>
+  e === NO_ANSWER || (e instanceof RideRequestError && e.retryable && e.status == null);
+
+const browserIsOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
+// One lookup of a booking key. `answer` is set only for a clear "booked" or
+// "not booked". `down` says the network did not carry the call.
+const lookupOnce = async (key, ms) => {
+  let timer;
+  try {
+    const answer = await Promise.race([
+      rides.lookupWalkUp({ idempotencyKey: key }),
+      new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(NO_ANSWER), ms);
+      }),
+    ]);
+    const clear = answer?.state === 'booked' || answer?.state === 'not_booked';
+    return { answer: clear ? answer : null, down: false };
+  } catch (e) {
+    return { answer: null, down: isNetworkFailure(e) || browserIsOffline() };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+// One watcher per key, kept outside the form so it keeps asking after the
+// screen is closed. It stops when the key gets an answer, is finished or freed,
+// or is too old to use.
+const offlineWatchers = new Map();
+
+const stopOfflineWatch = key => {
+  const watcher = offlineWatchers.get(key);
+  if (watcher) watcher.stop();
+};
+
+const isHeld = booking => [...pendingBookings.values()].some(item => item.key === booking.key);
+
+const watchOffline = (booking, { lookupMs, pollMs, helpMs, listener }) => {
+  const existing = offlineWatchers.get(booking.key);
+  if (existing) {
+    existing.listener = listener;
+    return;
+  }
+  const watcher = { listener, busy: false, stopped: false, reachable: false };
+  let poll;
+  let help;
+  const check = async () => {
+    if (watcher.stopped || watcher.busy) return;
+    if (booking.completed || booking.closed || !isHeld(booking)) {
+      watcher.stop();
+      return;
+    }
+    watcher.busy = true;
+    const { answer, down } = await lookupOnce(booking.key, lookupMs);
+    watcher.busy = false;
+    if (watcher.stopped) return;
+    if (booking.completed) {
+      watcher.stop();
+      return;
+    }
+    if (answer) {
+      watcher.stop();
+      watcher.listener.onAnswer(answer);
+    } else if (Date.now() - booking.ts > BOOKING_KEY_MAX_AGE_MS) {
+      watcher.stop();
+      watcher.listener.onExpired();
+    } else if (!down && !watcher.reachable) {
+      // The server answers but has not finished this booking.
+      watcher.reachable = true;
+      watcher.listener.onReachable();
+    }
+  };
+  watcher.stop = () => {
+    watcher.stopped = true;
+    clearInterval(poll);
+    clearTimeout(help);
+    window.removeEventListener('online', check);
+    offlineWatchers.delete(booking.key);
+  };
+  offlineWatchers.set(booking.key, watcher);
+  poll = setInterval(check, pollMs);
+  help = setTimeout(() => {
+    if (!watcher.stopped && !watcher.reachable) watcher.listener.onLong();
+  }, helpMs);
+  window.addEventListener('online', check);
 };
 
 // A small one-way digest (cyrb53). It is not for security; it only lets us tell
@@ -206,6 +311,8 @@ const WalkUpBookingModal = observer(({
   kioskBottomHeight = 255,
   headerHeight = 60,
   requestTimeoutMs,
+  offlinePollMs = OFFLINE_POLL_MS,
+  offlineHelpMs = OFFLINE_HELP_MS,
 }) => {
   const timeoutMs = requestTimeoutMs ?? (isWalkUpDemoActive() ? DEMO_TIMEOUT_MS : WALKUP_REQUEST_TIMEOUT_MS);
   const { ux, ui, activeInput, setKeyboardActiveInput, setKeyboardInputValue, getKeyboardInputValue, onScreenKeyboardInput, setKeyboardType } = useStore().uiStore;
@@ -228,6 +335,7 @@ const WalkUpBookingModal = observer(({
   const dialogRef = useRef(null);
   const sendingRef = useRef(null);
   const idleTimerRef = useRef(null);
+  const restartIdleRef = useRef(null);
 
   const usesKeyboardStore = ux === 'kiosk' && !kioskHasOwnKeyboard;
 
@@ -338,6 +446,7 @@ const WalkUpBookingModal = observer(({
       idleTimerRef.current = setTimeout(closeAll, WALKUP_IDLE_MS);
     };
     restart();
+    restartIdleRef.current = restart;
     const events = ['pointerdown', 'mousedown', 'touchstart', 'keydown'];
     events.forEach(name => document.addEventListener(name, restart, true));
     return () => {
@@ -426,14 +535,6 @@ const WalkUpBookingModal = observer(({
     if (checkEmail()) goCheck();
   };
 
-  // Clear only the entry for this key after a confirmed outcome.
-  const clearSubmittedBooking = key => {
-    for (const [sig, booking] of pendingBookings) {
-      if (booking.key === key) pendingBookings.delete(sig);
-    }
-    forgetKey(key);
-  };
-
   const showFailure = e => {
     setRetryAnyway(false);
     setNotice(null);
@@ -458,22 +559,7 @@ const WalkUpBookingModal = observer(({
   // Asks the server whether a booking key booked a ride. Only a clear "booked"
   // or "not booked" counts; no answer, a slow answer or "still in progress"
   // all come back as null, and the key stays unresolved.
-  const askLookup = async key => {
-    let timer;
-    try {
-      const answer = await Promise.race([
-        rides.lookupWalkUp({ idempotencyKey: key }),
-        new Promise((resolve, reject) => {
-          timer = setTimeout(() => reject(NO_ANSWER), timeoutMs);
-        }),
-      ]);
-      return answer?.state === 'booked' || answer?.state === 'not_booked' ? answer : null;
-    } catch (e) {
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
-  };
+  const askLookup = async key => (await lookupOnce(key, timeoutMs)).answer;
 
   const finishBooked = (booking, ride) => {
     forgetKey(booking.key);
@@ -609,7 +695,7 @@ const WalkUpBookingModal = observer(({
       // Reconcile the key even if the form was closed or changed. A success
       // waits for acknowledgment and other requests before releasing the entry.
       requested.then(
-        ride => { pendingBooking.completed = true; pendingBooking.ride = ride; forgetKey(pendingBooking.key); },
+        ride => { pendingBooking.completed = true; pendingBooking.ride = ride; forgetKey(pendingBooking.key); stopOfflineWatch(pendingBooking.key); },
         e => {
           if (e?.code === 'KEY_REUSED') { pendingBooking.blocked = true; persistBooking(pendingBooking); }
           else if (e?.retryable) pendingBooking.lost = true;
@@ -662,7 +748,7 @@ const WalkUpBookingModal = observer(({
         // that was booked finishes here. A key the server closed as not booked
         // is dropped, so Try again starts a new booking.
         if (e === NO_ANSWER || e?.retryable) {
-          const answer = await askLookup(pendingBooking.key);
+          const { answer, down } = await lookupOnce(pendingBooking.key, timeoutMs);
           if (!isCurrentAttempt()) return;
           // A key saved before a reload may belong to another rider, so for it only
           // a success from the booking route counts, never the lookup's "booked".
@@ -678,6 +764,58 @@ const WalkUpBookingModal = observer(({
             setRetryAnyway(true);
             setNotice(t('walkUp.notBooked'));
             setStep('check');
+            return;
+          }
+          // The network is down. The tablet keeps asking and says so plainly.
+          // It never offers to book again; a lookup that says "booked" sends
+          // the same key again, and only a 200 from the booking route counts.
+          if (!answer && down) {
+            pendingBooking.uncertain = true;
+            pendingBooking.lost = true;
+            setNotice(null);
+            setStep('offline');
+            restartIdleRef.current?.();
+            watchOffline(pendingBooking, {
+              lookupMs: timeoutMs,
+              pollMs: offlinePollMs,
+              helpMs: offlineHelpMs,
+              listener: {
+                onAnswer: reply => {
+                  if (!isCurrentAttempt()) {
+                    // The screen is gone. A key the server never booked is freed;
+                    // a booked one stays held until the same rider sends it again
+                    // or the next lookup frees it.
+                    if (reply.state === 'not_booked') clearSubmittedBooking(pendingBooking.key);
+                    return;
+                  }
+                  if (reply.state === 'not_booked') {
+                    pendingBooking.closed = true;
+                    clearSubmittedBooking(pendingBooking.key);
+                    setRetryAnyway(true);
+                    setNotice(t('walkUp.notBooked'));
+                    setStep('check');
+                    return;
+                  }
+                  callShuttle();
+                },
+                onLong: () => {
+                  if (!isCurrentAttempt()) return;
+                  setProblem('offlineLong');
+                  setStep('problem');
+                },
+                onReachable: () => {
+                  if (!isCurrentAttempt()) return;
+                  setRetryAnyway(true);
+                  setNotice(t('walkUp.stillBooking'));
+                  setStep('check');
+                },
+                onExpired: () => {
+                  if (!isCurrentAttempt()) return;
+                  setProblem('keyReused');
+                  setStep('problem');
+                },
+              },
+            });
             return;
           }
         }
@@ -774,8 +912,9 @@ const WalkUpBookingModal = observer(({
     check: t('walkUp.checkTitle'),
     calling: t('walkUp.checkTitle'),
     gate: t('walkUp.cannotComeTitle'),
-    problem: t(`walkUp.${{ couldNot: 'couldNotBookTitle', wait: 'waitTitle', error: 'errorTitle', keyReused: 'keyReusedTitle', busy: 'busyTitle' }[problem]}`),
+    problem: t(`walkUp.${{ couldNot: 'couldNotBookTitle', wait: 'waitTitle', error: 'errorTitle', keyReused: 'keyReusedTitle', busy: 'busyTitle', offlineLong: 'offlineLongTitle' }[problem]}`),
     checking: t('walkUp.waitTitle'),
+    offline: t('walkUp.offlineTitle'),
   };
 
   const heading = (
@@ -894,6 +1033,13 @@ const WalkUpBookingModal = observer(({
             <Text role="status" aria-live="polite" fontSize={sz.body}>{t('walkUp.checkingLast')}</Text>
           </Box>
         );
+      case 'offline':
+        return (
+          <Box w="100%">
+            {heading}
+            <Text role="status" aria-live="polite" fontSize={sz.body}>{t('walkUp.offlineText')}</Text>
+          </Box>
+        );
       case 'gate':
         return (
           <Box w="100%">
@@ -906,13 +1052,13 @@ const WalkUpBookingModal = observer(({
           </Box>
         );
       case 'problem': {
-        const text = { couldNot: 'couldNotBookText', wait: 'waitText', error: 'errorText', keyReused: 'keyReusedText', busy: 'busyText' }[problem];
+        const text = { couldNot: 'couldNotBookText', wait: 'waitText', error: 'errorText', keyReused: 'keyReusedText', busy: 'busyText', offlineLong: 'offlineLongText' }[problem];
         return (
           <Box w="100%">
             {heading}
             <Box role="alert" mb={sz.gap + 2}>
               <Text fontSize={sz.body}>{t(`walkUp.${text}`)}</Text>
-              {(problem === 'couldNot' || problem === 'keyReused' || problem === 'busy') && helpPhone?.display && (
+              {(problem === 'couldNot' || problem === 'keyReused' || problem === 'busy' || problem === 'offlineLong') && helpPhone?.display && (
                 <Text fontSize={sz.body} mt={sz.big ? 5 : 3}>
                   {t('walkUp.helpPhone')}{' '}
                   <Link
@@ -932,7 +1078,7 @@ const WalkUpBookingModal = observer(({
               )}
             </Box>
             <VStack spacing={sz.gap} w="100%">
-              {problem !== 'wait' && problem !== 'keyReused' && problem !== 'busy' && (
+              {problem !== 'wait' && problem !== 'keyReused' && problem !== 'busy' && problem !== 'offlineLong' && (
                 <ActionButton primary onClick={() => (problem === 'couldNot' ? setStep('name') : goCheck())} data-test-id="walkup-try-again">
                   {t('walkUp.tryAgain')}
                 </ActionButton>
