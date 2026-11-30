@@ -3,6 +3,7 @@ import {
 } from '@chakra-ui/react';
 import { CloseIcon } from '@chakra-ui/icons';
 import { observer } from 'mobx-react-lite';
+import { useStore } from '../../context/RootStore';
 import DemoBanner, { DEMO_BANNER_HEIGHT } from './DemoBanner';
 import { isWalkUpDemoActive } from '../../models/kiosk-walkup';
 import useTranslation from '../../models/useTranslation';
@@ -27,6 +28,7 @@ const ShuttleSuccessModal = observer(({
 }) => {
   useVisualViewport(isOpen);
   const { t } = useTranslation();
+  const language = useStore().uiStore.ui?.language || 'en';
 
   if (!isOpen) return null;
 
@@ -128,7 +130,7 @@ const ShuttleSuccessModal = observer(({
                   fontWeight="bold"
                 >{t('tripWizard.popUpDirectionsTitle')}</Text>
 
-                <Text textAlign="center" fontSize={sz.big ? sz.body : undefined}>{kioskInfo.kioskDirections && kioskInfo.kioskDirections[t.language || 'en']}</Text>
+                <Text textAlign="center" fontSize={sz.big ? sz.body : undefined}>{kioskInfo.kioskDirections && kioskInfo.kioskDirections[language]}</Text>
 
                 {kioskInfo.pickupImagePath && (
                   <>

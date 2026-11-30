@@ -26,7 +26,7 @@ export const VerticalTripPlan = observer(
   }) => {
     const { colorMode } = useColorMode();
     const { trip } = useStore();
-    const { ux, setKeyboardType } = useStore().uiStore;
+    const { ux, setKeyboardType, ui } = useStore().uiStore;
     const { t } = useTranslation();
     const [pin, setPin] = useState('');
     const [areaCode, setAreaCode] = useState('');
@@ -65,7 +65,7 @@ export const VerticalTripPlan = observer(
     }
 
     const handleWalkUpSuccess = ({ hasEmail, datetime }) => {
-      const time = formatRideTime(datetime, t.language);
+      const time = formatRideTime(datetime, ui?.language);
       setSuccessLines([
         ...(time ? [t('walkUp.successTime', { time })] : []),
         t('walkUp.successName'),
