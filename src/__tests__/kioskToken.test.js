@@ -17,7 +17,7 @@ vi.mock('../services/device/kiosk-key-storage', () => ({
 
 import { generateKioskKeyPair } from '../services/device/kiosk-crypto';
 import { forgetKioskIdentityState, getKioskIdentityState, saveKioskIdentity } from '../services/device/kiosk-identity';
-import { forgetHeldKioskToken, getKioskToken, kioskTokenRefreshDone, waitAfterFailures } from '../services/device/kiosk-token';
+import { forgetHeldKioskToken, getKioskToken, kioskTokenRefreshDone, waitAfterFailures, warmKioskToken } from '../services/device/kiosk-token';
 
 const identity = { deviceId: 'dev-1', organizationId: 'o1', locationId: 's1', label: 'Clinic lobby', installId: 'i1' };
 const NOW = Date.parse('2026-12-01T12:00:00Z');
@@ -253,5 +253,25 @@ describe('getKioskToken', () => {
     answer(json(403, { code: 'DEVICE_REVOKED' }));
     await kioskTokenRefreshDone();
     expect(getKioskIdentityState()).toMatchObject({ removed: false });
+  });
+});
+
+describe('warmKioskToken', () => {
+  test('fetches a token in the background so the next call needs no sign-in', async () => {
+    script.push(challengeOk(), tokenOk('tok-warm'));
+    await warmKioskToken();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(await getKioskToken()).toBe('tok-warm');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('never throws, even when the sign-in service is down', async () => {
+    await expect(warmKioskToken()).resolves.toBeUndefined();
+  });
+
+  test('does nothing without an identity', async () => {
+    await forgetKioskIdentityState();
+    await warmKioskToken();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

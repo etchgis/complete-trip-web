@@ -231,4 +231,47 @@ describe('the browser-storage credential', () => {
     vi.doUnmock('../services/device/kiosk-token');
     vi.doUnmock('../services/device/kiosk-identity');
   });
+
+  test('a sign-in that is slower than 8 seconds is a retryable error and sends no ride request', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.unstubAllEnvs();
+      localStorage.clear();
+      vi.resetModules();
+      vi.doMock('../services/device/kiosk-token', () => ({ getKioskToken: vi.fn(() => new Promise(() => {})) }));
+      vi.doMock('../services/device/kiosk-identity', () => ({ hasUsableKioskIdentity: () => true }));
+      const { default: freshRides } = await import('../services/transport/rides');
+      vi.stubGlobal('fetch', vi.fn());
+      const book = freshRides.requestWalkUp({ firstName: 'A', lastName: 'B', phone: '7165550123', dropoff: {}, language: 'en', idempotencyKey: 'k' });
+      const look = freshRides.lookupWalkUp({ idempotencyKey: 'k' });
+      const bookResult = expect(book).rejects.toMatchObject({ retryable: true });
+      const lookResult = expect(look).rejects.toMatchObject({ retryable: true });
+      await vi.advanceTimersByTimeAsync(8001);
+      await bookResult;
+      await lookResult;
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.doUnmock('../services/device/kiosk-token');
+      vi.doUnmock('../services/device/kiosk-identity');
+    }
+  });
+
+  test('a held token is used without any sign-in call', async () => {
+    vi.unstubAllEnvs();
+    localStorage.clear();
+    vi.resetModules();
+    const getKioskToken = vi.fn().mockResolvedValue('held-tok');
+    vi.doMock('../services/device/kiosk-token', () => ({ getKioskToken }));
+    vi.doMock('../services/device/kiosk-identity', () => ({ hasUsableKioskIdentity: () => true }));
+    const { default: freshRides } = await import('../services/transport/rides');
+    const fetchSpy = reply(200, { id: 'r1' });
+    vi.stubGlobal('fetch', fetchSpy);
+    await freshRides.requestWalkUp({ firstName: 'A', lastName: 'B', phone: '7165550123', dropoff: {}, language: 'en', idempotencyKey: 'k' });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0][0]).toContain('/kiosk/request');
+    expect(fetchSpy.mock.calls[0][1].headers.Authorization).toBe('Bearer held-tok');
+    vi.doUnmock('../services/device/kiosk-token');
+    vi.doUnmock('../services/device/kiosk-identity');
+  });
 });

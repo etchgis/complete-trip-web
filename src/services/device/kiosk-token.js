@@ -122,7 +122,8 @@ export const kioskTokenRefreshDone = () => inFlight || Promise.resolve();
 
 const startRefresh = (identity) => {
   if (!inFlight) {
-    inFlight = refresh(identity).finally(() => { inFlight = null; });
+    const run = refresh(identity).finally(() => { if (inFlight === run) inFlight = null; });
+    inFlight = run;
   }
   return inFlight;
 };
@@ -141,4 +142,16 @@ export const getKioskToken = async () => {
     return held.token;
   }
   return startRefresh(identity);
+};
+
+/**
+ * Gets a token in the background so the first booking finds one ready. It never
+ * throws and never shows anything.
+ */
+export const warmKioskToken = async () => {
+  try {
+    await getKioskToken();
+  } catch (e) {
+    // The next booking asks again.
+  }
 };
