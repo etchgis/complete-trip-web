@@ -166,3 +166,33 @@ describe('rides.lookupWalkUp with the real replies', () => {
     expect(await rides.lookupWalkUp({ idempotencyKey: 'key-1' })).toEqual(replies[name].body);
   });
 });
+
+describe('rides walk-up calls with a device token', () => {
+  test('use the token from getKioskToken when no test credential is set', async () => {
+    localStorage.clear();
+    vi.resetModules();
+    vi.doMock('../services/device/kiosk-token', () => ({ getKioskToken: vi.fn().mockResolvedValue('tok-live') }));
+    const { default: freshRides } = await import('../services/transport/rides');
+    const fetchMock = reply(200, { id: 'ride-1' });
+    vi.stubGlobal('fetch', fetchMock);
+    await freshRides.requestWalkUp({ firstName: 'Ana', lastName: 'Diaz', phone: '7165550123', dropoff: {}, passengers: 1, language: 'en', idempotencyKey: 'k' });
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer tok-live');
+    fetchMock.mockClear();
+    vi.stubGlobal('fetch', fetchMock);
+    await freshRides.lookupWalkUp({ idempotencyKey: 'k' }).catch(() => {});
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer tok-live');
+    vi.doUnmock('../services/device/kiosk-token');
+  });
+
+  test('with no token and no identity the call is refused as not trusted', async () => {
+    localStorage.clear();
+    vi.resetModules();
+    vi.doMock('../services/device/kiosk-token', () => ({ getKioskToken: vi.fn().mockResolvedValue(null) }));
+    const { default: freshRides } = await import('../services/transport/rides');
+    vi.stubGlobal('fetch', vi.fn());
+    await expect(freshRides.requestWalkUp({ firstName: 'A', lastName: 'B', phone: '7165550123', dropoff: {}, language: 'en', idempotencyKey: 'k' }))
+      .rejects.toMatchObject({ status: 401, code: 'DEVICE_NOT_TRUSTED' });
+    expect(fetch).not.toHaveBeenCalled();
+    vi.doUnmock('../services/device/kiosk-token');
+  });
+});

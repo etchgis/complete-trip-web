@@ -1,6 +1,7 @@
 import config from '../../config';
 import { GATE_REFUSAL_CODES, RideRequestError } from './rideRequestError';
 import { getKioskDeviceCredential, isWalkUpDemoActive } from '../../models/kiosk-walkup';
+import { getKioskToken } from '../device/kiosk-token';
 import { demoPinRequest, demoWalkUpRequest } from './demoRides';
 
 export { RideRequestError, GATE_REFUSAL_CODES };
@@ -9,6 +10,10 @@ export { RideRequestError, GATE_REFUSAL_CODES };
 // flat { code, message }. Read either shape.
 const codeOf = json => json?.error?.code ?? json?.code;
 const messageOf = json => json?.error?.message ?? json?.message;
+
+// The test credential in browser storage wins when it is set. Otherwise the
+// walk-up calls use the short-lived token that the tablet's own key earns.
+const walkUpCredential = async () => getKioskDeviceCredential() || (await getKioskToken());
 
 const rides = {
 
@@ -97,9 +102,9 @@ const rides = {
   // is public, so it proves nothing about the caller.
   requestWalkUp({ firstName, lastName, phone, email, dropoff, passengers, language, idempotencyKey }) {
     if (isWalkUpDemoActive()) return demoWalkUpRequest({ phone, idempotencyKey });
-    const credential = getKioskDeviceCredential();
+    return walkUpCredential().then((credential) => {
     if (!credential) {
-      return Promise.reject(new RideRequestError('device not trusted', { status: 401, code: 'DEVICE_NOT_TRUSTED' }));
+      throw new RideRequestError('device not trusted', { status: 401, code: 'DEVICE_NOT_TRUSTED' });
     }
     const body = {
       firstName,
@@ -142,6 +147,7 @@ const rides = {
       }
       const json = await response.json().catch(() => null);
       throw new RideRequestError(messageOf(json), { status: response.status, code: codeOf(json) });
+    });
     }).catch((err) => {
       if (err instanceof RideRequestError) throw err;
       throw new RideRequestError(err?.message, { retryable: true });
@@ -154,9 +160,9 @@ const rides = {
   // { state: 'in_progress' }. Anything else rejects as a lost answer.
   lookupWalkUp({ idempotencyKey, signal }) {
     if (isWalkUpDemoActive()) return Promise.resolve({ state: 'in_progress' });
-    const credential = getKioskDeviceCredential();
+    return walkUpCredential().then((credential) => {
     if (!credential) {
-      return Promise.reject(new RideRequestError('device not trusted', { status: 401, code: 'DEVICE_NOT_TRUSTED' }));
+      throw new RideRequestError('device not trusted', { status: 401, code: 'DEVICE_NOT_TRUSTED' });
     }
     return fetch(`${config.SERVICES.rides.url}/kiosk/request/status`, {
       method: 'POST',
@@ -170,6 +176,7 @@ const rides = {
       const json = response.status === 200 ? await response.json().catch(() => null) : null;
       if (['booked', 'not_booked', 'in_progress'].includes(json?.state)) return json;
       throw new RideRequestError('ride lookup failed', { status: response.status, retryable: true });
+    });
     }).catch((err) => {
       if (err instanceof RideRequestError) throw err;
       throw new RideRequestError(err?.message, { retryable: true });
