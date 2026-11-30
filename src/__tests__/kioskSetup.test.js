@@ -8,11 +8,12 @@ import {
   formatCode,
   getKioskPickupLine,
   normalizeCode,
+  cleanViewport,
   redeemKioskCode,
 } from '../services/device/kiosk-setup';
 
 const jwk = { kty: 'EC', crv: 'P-256', x: 'x-value', y: 'y-value' };
-const reply = (status, body) => vi.fn().mockResolvedValue({ status, json: async () => body });
+const reply = (status, body, headers = {}) => vi.fn().mockResolvedValue({ status, json: async () => body, headers: { get: (n) => headers[n] ?? null } });
 const args = (overrides = {}) => ({
   code: 'abcd-efgh',
   publicKeyJwk: jwk,
@@ -122,6 +123,9 @@ describe('redeemKioskCode answers', () => {
     [410, { code: 'CODE_CANCELED' }, 'canceled'],
     [429, { code: 'TOO_MANY_TRIES' }, 'tooMany'],
     [503, { code: 'SETUP_PAUSED' }, 'paused'],
+    [503, { error: { code: 'DISABLED' } }, 'paused'],
+    [503, null, 'network'],
+    [503, { message: 'Service Unavailable' }, 'network'],
   ];
   test.each(cases)('HTTP %i %j is %s', async (status, body, kind) => {
     vi.stubGlobal('fetch', reply(status, body));
@@ -143,5 +147,30 @@ describe('redeemKioskCode answers', () => {
   test('an unknown 410 reads as a code that is not right', async () => {
     vi.stubGlobal('fetch', reply(410, { code: 'SOMETHING' }));
     expect(await redeemKioskCode(args())).toEqual({ ok: false, kind: 'invalid' });
+  });
+});
+
+describe('viewport', () => {
+  test('rounds width and height and keeps the ratio', () => {
+    expect(cleanViewport(799.6, 1280.2, 2)).toEqual({ width: 800, height: 1280, devicePixelRatio: 2 });
+  });
+
+  test.each([[0, 1280, 2], [800, 10001, 2], [800, 1280, 0.4], [800, 1280, 9], [NaN, 1280, 2]])(
+    'is left out when it is outside the contract range (%s, %s, %s)', (w, h, d) => {
+      expect(cleanViewport(w, h, d)).toBeNull();
+    });
+
+  test('the request has no viewport field when there is none', async () => {
+    const fetchMock = reply(200, { deviceId: 'd1', organizationId: 'o1', label: 'Library kiosk' });
+    vi.stubGlobal('fetch', fetchMock);
+    await redeemKioskCode(args({ viewport: null }));
+    expect('viewport' in JSON.parse(fetchMock.mock.calls[0][1].body)).toBe(false);
+  });
+});
+
+describe('Retry-After', () => {
+  test('a 429 with the header says how long to wait', async () => {
+    vi.stubGlobal('fetch', reply(429, { code: 'TOO_MANY_TRIES' }, { 'Retry-After': '42' }));
+    expect(await redeemKioskCode(args())).toEqual({ ok: false, kind: 'tooMany', retryAfterMs: 42000 });
   });
 });

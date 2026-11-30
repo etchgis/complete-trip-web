@@ -23,6 +23,20 @@ export const normalizeCode = (value) => String(value || '').toUpperCase().replac
 // to change when the line comes from the server.
 export const getKioskPickupLine = (kioskConfig) => kioskConfig?.pickupDescription || '';
 
+/**
+ * The viewport the sign-in service accepts: whole width and height from 1 to
+ * 10000 and a pixel ratio from 0.5 to 8. Anything else answers null, and the
+ * request leaves the field out, so a zoomed or odd window never refuses a code.
+ */
+export const cleanViewport = (width, height, devicePixelRatio) => {
+  const w = Math.round(width);
+  const h = Math.round(height);
+  const ok = Number.isFinite(w) && Number.isFinite(h) && Number.isFinite(devicePixelRatio)
+    && w >= 1 && w <= 10000 && h >= 1 && h <= 10000
+    && devicePixelRatio >= 0.5 && devicePixelRatio <= 8;
+  return ok ? { width: w, height: h, devicePixelRatio } : null;
+};
+
 const codeOf = (body) => body?.code || body?.error?.code || null;
 
 const kindFor = (status, body) => {
@@ -35,7 +49,8 @@ const kindFor = (status, body) => {
     return 'invalid';
   }
   if (status === 429) return 'tooMany';
-  if (status === 503) return 'paused';
+  // Only the service's own answer means paused. A gateway 503 is a bad connection.
+  if (status === 503) return ['SETUP_PAUSED', 'DISABLED'].includes(code) ? 'paused' : 'network';
   if (status >= 400 && status < 500) return 'invalid';
   return 'network';
 };
@@ -53,8 +68,8 @@ export const redeemKioskCode = async ({ code, publicKeyJwk, installId, viewport 
     installId,
     platform: 'web',
     model: String(globalThis.navigator?.userAgent || '').slice(0, 128),
-    viewport,
   };
+  if (viewport) body.viewport = viewport;
   const appVersion = import.meta.env?.VITE_APP_VERSION;
   if (appVersion) body.appVersion = String(appVersion).slice(0, 64);
 
@@ -77,5 +92,10 @@ export const redeemKioskCode = async ({ code, publicKeyJwk, installId, viewport 
     }
     return { ok: false, kind: 'network' };
   }
-  return { ok: false, kind: kindFor(response.status, answer) };
+  const kind = kindFor(response.status, answer);
+  const seconds = Number(response.headers?.get?.('Retry-After'));
+  if (kind === 'tooMany' && Number.isFinite(seconds) && seconds > 0) {
+    return { ok: false, kind, retryAfterMs: seconds * 1000 };
+  }
+  return { ok: false, kind };
 };
