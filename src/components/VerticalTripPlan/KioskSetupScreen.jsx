@@ -18,6 +18,7 @@ const ERROR_TEXT = {
   tooMany: 'setupTooMany',
   paused: 'setupPaused',
   network: 'setupNetwork',
+  storage: 'setupStorage',
 };
 
 const ActionButton = ({ primary, ...props }) => {
@@ -42,17 +43,16 @@ const ActionButton = ({ primary, ...props }) => {
  * The kiosk's own setup screens: type the setup code, the ready screen, and
  * the removed screen. The PIN choice stays on the code and removed screens.
  */
-const KioskSetupScreen = observer(({ isOpen, onClose, onStart, onChoosePin, headerHeight = 60 }) => {
+const KioskSetupDialog = observer(({ onClose, onStart, onChoosePin, headerHeight = 60 }) => {
+  const isOpen = true;
   useVisualViewport(isOpen);
   const { t } = useTranslation();
-  const { screen, identity, code, setCode, submit, working, errorKind, setUpAgain } = useKioskSetup();
+  const { screen, identity, code, setCode, submit, working, errorKind, canSubmit, setUpAgain } = useKioskSetup();
   const headingRef = useRef(null);
 
   useEffect(() => {
     if (isOpen && headingRef.current) headingRef.current.focus();
   }, [isOpen, screen]);
-
-  if (!isOpen) return null;
 
   const sz = getSizes();
   const helpPhone = config.CALL_CENTER_PHONE;
@@ -128,7 +128,7 @@ const KioskSetupScreen = observer(({ isOpen, onClose, onStart, onChoosePin, head
     );
     actions = (
       <>
-        <ActionButton primary onClick={submit} isDisabled={working}>{t('walkUp.setupButton')}</ActionButton>
+        <ActionButton primary onClick={submit} isDisabled={!canSubmit}>{t('walkUp.setupButton')}</ActionButton>
         <ActionButton onClick={onChoosePin}>{t('walkUp.havePin')}</ActionButton>
       </>
     );
@@ -181,5 +181,9 @@ const KioskSetupScreen = observer(({ isOpen, onClose, onStart, onChoosePin, head
     </>
   );
 });
+
+// The dialog is mounted only while it is open, so what was typed is gone when
+// it closes and the next person starts with an empty field.
+const KioskSetupScreen = ({ isOpen, ...props }) => (isOpen ? <KioskSetupDialog {...props} /> : null);
 
 export default KioskSetupScreen;

@@ -18,8 +18,9 @@ vi.mock('../services/device/kiosk-key-storage', () => ({
   loadKioskKeyPair: async () => null,
   storeKioskKeyPair: async (p) => p,
 }));
+const loadPair = vi.fn();
 vi.mock('../services/device/kiosk-key-load-or-create', () => ({
-  loadOrCreateKioskKeyPair: async () => ({ publicKey: { fake: 'public' }, privateKey: { fake: 'private' } }),
+  loadOrCreateKioskKeyPair: (...a) => loadPair(...a),
 }));
 vi.mock('../services/device/kiosk-crypto', () => ({
   exportKioskPublicKey: async () => ({ kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }),
@@ -38,7 +39,8 @@ import {
   getKioskIdentityState,
   initKioskIdentityState,
   markKioskRemoved,
-  restartKioskSetup,
+  beginSetupAgain,
+  forgetKioskIdentityState,
   saveKioskIdentity,
 } from '../services/device/kiosk-identity';
 
@@ -58,14 +60,14 @@ const makeStore = (language = 'en') => {
   return { uiStore };
 };
 
-const renderScreen = () =>
-  render(
-    <ChakraProvider>
-      <StoreProvider store={store}>
-        <KioskSetupScreen isOpen onClose={onClose} onStart={onStart} onChoosePin={onChoosePin} />
-      </StoreProvider>
-    </ChakraProvider>
-  );
+const screenElement = (isOpen = true) => (
+  <ChakraProvider>
+    <StoreProvider store={store}>
+      <KioskSetupScreen isOpen={isOpen} onClose={onClose} onStart={onStart} onChoosePin={onChoosePin} />
+    </StoreProvider>
+  </ChakraProvider>
+);
+const renderScreen = () => render(screenElement());
 
 const typeCode = (value) =>
   fireEvent.change(screen.getByRole('textbox'), { target: { value } });
@@ -76,11 +78,13 @@ beforeEach(async () => {
   vi.useFakeTimers();
   records.clear();
   redeem.mockReset();
+  loadPair.mockReset();
+  loadPair.mockResolvedValue({ publicKey: { fake: 'public' }, privateKey: { fake: 'private' } });
   store = makeStore();
   onClose = vi.fn();
   onStart = vi.fn();
   onChoosePin = vi.fn();
-  await restartKioskSetup();
+  await forgetKioskIdentityState();
   await initKioskIdentityState();
 });
 
@@ -298,14 +302,33 @@ describe('removed', () => {
     expect(screen.getByRole('button', { name: 'Configurar de nuevo' })).toBeTruthy();
   });
 
-  test('Set up again goes back to the code screen and clears the old identity', async () => {
+  test('Set up again shows the code screen and keeps the old identity until a new setup works', async () => {
     await makeRemoved();
     renderScreen();
     await settle();
     click('Set up again');
     await settle();
     expect(screen.getByRole('heading', { name: 'Set up this kiosk' })).toBeTruthy();
-    expect(getKioskIdentityState()).toMatchObject({ identity: null, removed: false });
+    expect(getKioskIdentityState().identity).toEqual(identity);
+    expect(records.get('identity')).toEqual(identity);
+    redeem.mockResolvedValue({ ...success, deviceId: 'd2' });
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    expect(getKioskIdentityState()).toMatchObject({ removed: false, settingUpAgain: false });
+    expect(getKioskIdentityState().identity.deviceId).toBe('d2');
+  });
+
+  test('closing the screen after Set up again goes back to removed without deleting anything', async () => {
+    await makeRemoved();
+    const view = renderScreen();
+    await settle();
+    click('Set up again');
+    await settle();
+    view.rerender(screenElement(false));
+    await settle();
+    expect(getKioskIdentityState()).toMatchObject({ removed: true, settingUpAgain: false, identity });
+    expect(records.get('identity')).toEqual(identity);
   });
 });
 
@@ -335,8 +358,94 @@ describe('the walk-up choice', () => {
     expect(summonDestination(tops, { ...flags, identity: false })).toBe('setup');
     expect(summonDestination(tops, { ...flags, identity: false, removed: true })).toBe('setup');
     expect(summonDestination(tops, { ...flags, identity: true })).toBe('walkup');
-    expect(summonDestination(tops, { ...flags, credential: 'test-credential', identity: false })).toBe('walkup');
+    expect(summonDestination(tops, { ...flags, credential: 'test-credential', identity: false })).toBe('setup');
     expect(summonDestination(kioskDefinitions.summerbest, { ...flags, demo: true, identity: false })).toBe('walkup');
+  });
+});
+
+describe('closing, storage and limits', () => {
+  test('closing the screen clears the code, the error and the retry', async () => {
+    redeem.mockResolvedValue({ ok: false, kind: 'network' });
+    const view = renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    view.rerender(screenElement(false));
+    await settle();
+    await act(async () => { await vi.advanceTimersByTimeAsync(SETUP_RETRY_MS * 2); });
+    expect(redeem).toHaveBeenCalledTimes(1);
+    view.rerender(screenElement(true));
+    await settle();
+    expect(screen.getByRole('textbox').value).toBe('');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  const storageText = ['This kiosk cannot save its setup. Please ask for help.', 'Este quiosco no puede guardar su configuración. Pida ayuda.'];
+  test.each([['en', 'Set up', 0], ['es', 'Configurar', 1]])('a key store failure shows its own words and does not retry (%s)', async (lang, button, n) => {
+    store = makeStore(lang);
+    loadPair.mockRejectedValue(new Error('IndexedDB is unavailable'));
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click(button);
+    await settle();
+    expect(screen.getByRole('alert').textContent).toContain(storageText[n]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(SETUP_RETRY_MS * 3); });
+    expect(loadPair).toHaveBeenCalledTimes(1);
+    expect(redeem).not.toHaveBeenCalled();
+  });
+
+  test('a failure to save after a good redeem shows the storage words, not a connection message', async () => {
+    redeem.mockResolvedValue(success);
+    const put = records.set;
+    records.set = () => { throw new Error('quota'); };
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    records.set = put;
+    expect(screen.getByRole('alert').textContent).toContain(storageText[0]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(SETUP_RETRY_MS * 3); });
+    expect(redeem).toHaveBeenCalledTimes(1);
+  });
+
+  test('a failed read at start does not look like a kiosk that needs setup', async () => {
+    await forgetKioskIdentityState();
+    const get = records.has;
+    records.has = () => { throw new Error('blocked'); };
+    await initKioskIdentityState();
+    records.has = get;
+    renderScreen();
+    await settle();
+    expect(screen.getByRole('alert').textContent).toContain(storageText[0]);
+    expect(screen.getByRole('button', { name: 'Set up' }).disabled).toBe(true);
+  });
+
+  test('an out-of-range viewport is left out of the request', async () => {
+    const original = window.devicePixelRatio;
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 0.25 });
+    redeem.mockResolvedValue(success);
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: original });
+    expect(redeem.mock.calls[0][0].viewport).toBeNull();
+  });
+
+  test('a 429 with Retry-After keeps Set up off until the time is up', async () => {
+    redeem.mockResolvedValue({ ok: false, kind: 'tooMany', retryAfterMs: 30000 });
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    expect(screen.getByRole('button', { name: 'Set up' }).disabled).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(30100); });
+    expect(screen.getByRole('button', { name: 'Set up' }).disabled).toBe(false);
   });
 });
 
@@ -344,7 +453,7 @@ describe('words', () => {
   const keys = [
     'setupTitle', 'setupText', 'setupCodeLabel', 'setupButton', 'setupWorking',
     'readyTitle', 'readyKiosk', 'readyPickup', 'readyStart',
-    'removedText', 'setupAgain',
+    'removedText', 'setupAgain', 'setupStorage', 'noLocation',
     'setupInvalid', 'setupUsed', 'setupExpired', 'setupCanceled', 'setupTooMany', 'setupPaused', 'setupNetwork',
   ];
   const walkUp = genLocales().walkUp;

@@ -578,8 +578,8 @@ const WalkUpBookingModal = observer(({
     if (e?.code === 'KEY_REUSED') {
       setProblem('keyReused');
       setStep('problem');
-    } else if (GATE_REFUSAL_CODES.includes(e?.code) && e.message) {
-      setGateText(e.message);
+    } else if (GATE_REFUSAL_CODES.includes(e?.code) && (e.message || e.code === 'KIOSK_NO_LOCATION')) {
+      setGateText(e.code === 'KIOSK_NO_LOCATION' ? t('walkUp.noLocation') : e.message);
       setStep('gate');
     } else if (e?.status === 429 || e?.code === 'TRY_LATER') {
       setProblem('wait');

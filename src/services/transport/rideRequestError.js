@@ -16,5 +16,5 @@ export class RideRequestError extends Error {
 }
 
 // 409 codes that mean the service refused the booking for good: no driver is on
-// duty, or the service is closed. They are not "still processing".
-export const GATE_REFUSAL_CODES = ['NO_DRIVER_ON_DUTY', 'SERVICE_CLOSED'];
+// duty, the service is closed, or the kiosk has no location yet. They are not "still processing".
+export const GATE_REFUSAL_CODES = ['NO_DRIVER_ON_DUTY', 'SERVICE_CLOSED', 'KIOSK_NO_LOCATION'];

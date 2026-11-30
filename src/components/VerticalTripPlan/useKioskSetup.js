@@ -2,15 +2,17 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { loadOrCreateKioskKeyPair } from '../../services/device/kiosk-key-load-or-create';
 import { exportKioskPublicKey } from '../../services/device/kiosk-crypto';
 import {
+  beginSetupAgain,
+  endSetupAgain,
   getKioskIdentityState,
   getOrCreateInstallId,
   initKioskIdentityState,
   requestPersistentStorage,
-  restartKioskSetup,
   saveKioskIdentity,
   subscribeKioskIdentity,
 } from '../../services/device/kiosk-identity';
-import { filterCodeInput, redeemKioskCode } from '../../services/device/kiosk-setup';
+import { forgetHeldKioskToken } from '../../services/device/kiosk-token';
+import { cleanViewport, filterCodeInput, redeemKioskCode } from '../../services/device/kiosk-setup';
 
 // After a network failure the same request is sent again this often.
 export const SETUP_RETRY_MS = 10000;
@@ -30,7 +32,9 @@ export const useKioskSetup = () => {
   const [code, setCodeValue] = useState('');
   const [working, setWorking] = useState(false);
   const [errorKind, setErrorKind] = useState(null);
+  const [blocked, setBlocked] = useState(false);
   const retryTimer = useRef(null);
+  const blockTimer = useRef(null);
   const alive = useRef(true);
 
   const stopRetry = () => {
@@ -40,27 +44,38 @@ export const useKioskSetup = () => {
 
   useEffect(() => {
     alive.current = true;
-    return () => { alive.current = false; stopRetry(); };
+    return () => {
+      alive.current = false;
+      stopRetry();
+      clearTimeout(blockTimer.current);
+      endSetupAgain();
+    };
   }, []);
 
   // Builds the request once, then sends it. A retry sends the same request.
   const send = useCallback(async (code, built) => {
     setWorking(true);
     setErrorKind(null);
-    let kind = 'network';
     let req = built;
-    try {
-      if (!req) {
+    if (!req) {
+      try {
         const keyPair = await loadOrCreateKioskKeyPair();
         req = {
           code,
           publicKeyJwk: await exportKioskPublicKey(keyPair.publicKey),
           installId: await getOrCreateInstallId(),
-          viewport: { width: window.innerWidth, height: window.innerHeight, devicePixelRatio: window.devicePixelRatio },
+          viewport: cleanViewport(window.innerWidth, window.innerHeight, window.devicePixelRatio),
         };
+      } catch (e) {
+        // The browser cannot keep the key. Trying again will not change that.
+        if (alive.current) { setWorking(false); setErrorKind('storage'); }
+        return;
       }
-      const result = await redeemKioskCode(req);
-      if (result.ok) {
+    }
+    const result = await redeemKioskCode(req);
+    if (!alive.current) return;
+    if (result.ok) {
+      try {
         await saveKioskIdentity({
           deviceId: result.deviceId,
           organizationId: result.organizationId,
@@ -68,20 +83,24 @@ export const useKioskSetup = () => {
           label: result.label,
           installId: req.installId,
         });
-        requestPersistentStorage();
-        if (alive.current) { setWorking(false); setCodeValue(''); }
+      } catch (e) {
+        if (alive.current) { setWorking(false); setErrorKind('storage'); }
         return;
       }
-      kind = result.kind;
-    } catch (e) {
-      // A key or storage problem is shown as a network problem and tried again.
-      kind = 'network';
+      forgetHeldKioskToken();
+      requestPersistentStorage();
+      setWorking(false);
+      setCodeValue('');
+      return;
     }
-    if (!alive.current) return;
     setWorking(false);
-    setErrorKind(kind);
-    if (kind === 'network') {
+    setErrorKind(result.kind);
+    if (result.kind === 'network') {
       retryTimer.current = setTimeout(() => send(code, req), SETUP_RETRY_MS);
+    }
+    if (result.kind === 'tooMany' && result.retryAfterMs) {
+      setBlocked(true);
+      blockTimer.current = setTimeout(() => setBlocked(false), result.retryAfterMs);
     }
   }, []);
 
@@ -93,7 +112,7 @@ export const useKioskSetup = () => {
 
   const submit = () => {
     stopRetry();
-    if (working) return;
+    if (working || blocked || identityState.readFailed) return;
     if (code.length !== 8) {
       setErrorKind('invalid');
       return;
@@ -101,16 +120,29 @@ export const useKioskSetup = () => {
     send(code, null);
   };
 
-  const setUpAgain = async () => {
+  const setUpAgain = () => {
     stopRetry();
     setCodeValue('');
     setErrorKind(null);
-    await restartKioskSetup();
+    beginSetupAgain();
   };
 
   let screen = 'code';
-  if (identityState.identity && identityState.removed) screen = 'removed';
-  else if (identityState.identity) screen = 'ready';
+  if (!identityState.settingUpAgain && identityState.identity && identityState.removed) screen = 'removed';
+  else if (!identityState.settingUpAgain && identityState.identity) screen = 'ready';
 
-  return { screen, identity: identityState.identity, code, setCode, submit, working, errorKind, setUpAgain };
+  // A stored identity that could not be read is not the same as no identity.
+  const shownError = errorKind || (identityState.readFailed ? 'storage' : null);
+
+  return {
+    screen,
+    identity: identityState.identity,
+    code,
+    setCode,
+    submit,
+    working,
+    errorKind: shownError,
+    canSubmit: !working && !blocked && !identityState.readFailed,
+    setUpAgain,
+  };
 };
