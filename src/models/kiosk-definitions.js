@@ -3,6 +3,9 @@
  * Each kiosk entry contains configuration settings that can be overridden by URL parameters
  */
 
+const DEFAULT_ORGANIZATION_ID = '3738f2ea-ddc0-4d86-9a8a-4f2ed531a486';
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const kioskDefinitions = {
   // Buffalo General Medical Center Lobby
   bgmclobby: {
@@ -12,6 +15,7 @@ const kioskDefinitions = {
       orientation: "portrait",
       hasKeyboard: false
     },
+    organizationId: DEFAULT_ORGANIZATION_ID,
     displayName: "Buffalo General Medical Center Lobby",
     description: "Main lobby kiosk at Buffalo General Medical Center",
     location: {
@@ -51,6 +55,7 @@ const kioskDefinitions = {
       orientation: "portrait",
       hasKeyboard: false
     },
+    organizationId: DEFAULT_ORGANIZATION_ID,
     displayName: "NFTA Summer-Best Station",
     description: "Light rail station kiosk at Summer-Best",
     location: {
@@ -90,6 +95,7 @@ const kioskDefinitions = {
       orientation: "portrait",
       hasKeyboard: true
     },
+    organizationId: DEFAULT_ORGANIZATION_ID,
     displayName: "Tops Jefferson",
     description: "Kiosk at the Tops on Jefferson Avenue",
     location: {
@@ -195,6 +201,18 @@ export const getCurrentKioskConfig = () => {
   }
 
   return config;
+};
+
+/**
+ * The organization that rides from this kiosk are booked for. A test build
+ * (VITE_KIOSK_ALLOW_ORG_OVERRIDE=true) may switch it with ?org=<uuid>;
+ * production builds ignore that parameter.
+ */
+export const getKioskOrganizationId = () => {
+  const base = getCurrentKioskConfig()?.organizationId ?? DEFAULT_ORGANIZATION_ID;
+  if (import.meta.env.VITE_KIOSK_ALLOW_ORG_OVERRIDE !== 'true') return base;
+  const requested = new URLSearchParams(window.location.search).get('org');
+  return requested && UUID_PATTERN.test(requested) ? requested : base;
 };
 
 /**
