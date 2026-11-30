@@ -1,22 +1,26 @@
 // @vitest-environment jsdom
+import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ChakraProvider } from '@chakra-ui/react';
 
 import UIStore from '../context/UIStore';
 import { StoreProvider } from '../context/RootStore';
-import { useVisualViewport, COMPACT_MAX_HEIGHT } from '../components/VerticalTripPlan/walkUpLayout';
+import { useVisualViewport, WalkUpLayoutStyles, COMPACT_MAX_HEIGHT } from '../components/VerticalTripPlan/walkUpLayout';
 import ShuttleSuccessModal from '../components/VerticalTripPlan/ShuttleSuccessModal';
 import ShuttleSummonModal from '../components/VerticalTripPlan/ShuttleSummonModal';
 
 const root = document.documentElement;
 const heightVar = () => root.style.getPropertyValue('--walkup-viewport-height');
 
-const Probe = ({ isOpen = true }) => {
+// footerHeight is how tall the footer buttons would be with no cap.
+const Probe = ({ isOpen = true, footerHeight = 260 }) => {
   useVisualViewport(isOpen);
+  const footer = node => node && Object.defineProperty(node, 'scrollHeight', { configurable: true, value: footerHeight });
   return (
     <div className="walkup-dialog">
       <div className="walkup-scroll"><input aria-label="field" /></div>
+      <div className="walkup-footer" ref={footer} />
     </div>
   );
 };
@@ -33,6 +37,18 @@ const makeViewport = (height = 704) => {
   target.offsetTop = 0;
   target.live = live;
   return target;
+};
+
+// Gives the body a fake box and records every scrollTop it is set to. The field sits 60 px below the body.
+const trackScroll = () => {
+  const body = document.querySelector('.walkup-scroll');
+  const field = screen.getByLabelText('field');
+  const sets = [];
+  let top = 0;
+  Object.defineProperty(body, 'scrollTop', { configurable: true, get: () => top, set: v => { top = v; sets.push(v); } });
+  body.getBoundingClientRect = () => ({ top: 100, bottom: 200, height: 100 });
+  field.getBoundingClientRect = () => ({ top: 260, bottom: 300, height: 40 });
+  return { sets, field };
 };
 
 const useViewport = viewport =>
@@ -114,31 +130,96 @@ describe('visible height tracking', () => {
     removed.mockRestore();
   });
 
-  test('brings a focused field into view', () => {
+  test('brings a focused field into view inside its own body', () => {
     useViewport(makeViewport());
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
     render(<Probe />);
-    fireEvent.focusIn(screen.getByLabelText('field'));
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(scrollIntoView.mock.calls[0][0]).toMatchObject({ block: 'nearest' });
+    const { sets, field } = trackScroll();
+    fireEvent.focusIn(field);
+    expect(sets).toEqual([100]);
+    expect(scrollIntoView).not.toHaveBeenCalled();
     delete Element.prototype.scrollIntoView;
   });
 
   test('centers the focused field again when the keyboard resizes the screen', () => {
     const viewport = makeViewport(700);
     useViewport(viewport);
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
     render(<Probe />);
-    const field = screen.getByLabelText('field');
+    const { sets, field } = trackScroll();
     field.focus();
-    scrollIntoView.mockClear();
+    sets.length = 0;
     viewport.height = 400;
     act(() => viewport.dispatchEvent(new Event('resize')));
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(scrollIntoView.mock.calls[0][0]).toMatchObject({ block: 'center' });
-    delete Element.prototype.scrollIntoView;
+    expect(sets).toEqual([230]);
+  });
+
+  test('a scroll of the visual viewport does not move the focused field', () => {
+    const viewport = makeViewport(700);
+    useViewport(viewport);
+    render(<Probe />);
+    const { sets, field } = trackScroll();
+    field.focus();
+    sets.length = 0;
+    viewport.offsetTop = 80;
+    act(() => viewport.dispatchEvent(new Event('scroll')));
+    expect(sets).toEqual([]);
+  });
+
+  test('a resize that leaves the height the same does not move the focused field', () => {
+    const viewport = makeViewport(700);
+    useViewport(viewport);
+    render(<Probe />);
+    const { sets, field } = trackScroll();
+    field.focus();
+    sets.length = 0;
+    act(() => viewport.dispatchEvent(new Event('resize')));
+    viewport.height = 700.5;
+    act(() => viewport.dispatchEvent(new Event('resize')));
+    expect(sets).toEqual([]);
+  });
+
+  test('the first render of a form opened at 700 px or less is already compact', () => {
+    useViewport(makeViewport(700));
+    let seen = null;
+    const Early = () => {
+      useVisualViewport(true);
+      useLayoutEffect(() => { seen = root.classList.contains('walkup-compact'); }, []);
+      return null;
+    };
+    render(<Early />);
+    expect(seen).toBe(true);
+  });
+
+  test('a focused text field under 340 px caps the footer so the field keeps room', () => {
+    const viewport = makeViewport(300);
+    useViewport(viewport);
+    render(<Probe />);
+    expect(root.classList.contains('walkup-typing')).toBe(false);
+    screen.getByLabelText('field').focus();
+    expect(root.classList.contains('walkup-typing')).toBe(true);
+    viewport.height = 400;
+    act(() => viewport.dispatchEvent(new Event('resize')));
+    expect(root.classList.contains('walkup-typing')).toBe(false);
+    viewport.height = 300;
+    act(() => viewport.dispatchEvent(new Event('resize')));
+    expect(root.classList.contains('walkup-typing')).toBe(true);
+    screen.getByLabelText('field').blur();
+    expect(root.classList.contains('walkup-typing')).toBe(false);
+  });
+
+  test('a short footer is not capped while typing because the field already fits', () => {
+    useViewport(makeViewport(300));
+    render(<Probe footerHeight={120} />);
+    screen.getByLabelText('field').focus();
+    expect(root.classList.contains('walkup-typing')).toBe(false);
+  });
+
+  test('the typing cap is 45 percent of the visible height', () => {
+    useViewport(makeViewport(300));
+    render(<><WalkUpLayoutStyles /><Probe /></>);
+    const css = Array.from(document.querySelectorAll('style')).map(s => s.textContent).join('\n');
+    expect(css).toMatch(/\.walkup-typing \.walkup-footer\{[^}]*max-height:[^;}]*walkup-viewport-height[^;}]*\*\s*0\.45/);
   });
 
   test('stops watching focus when the form closes', () => {
