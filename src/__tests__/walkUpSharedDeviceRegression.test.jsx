@@ -191,7 +191,8 @@ describe('the tablet stays blocked unless the server gives a clear answer', () =
     await screen.findByText(/could not confirm your ride/);
     const stored = localStorage.getItem('kioskWalkUpPendingKeys');
     expect(Object.keys(JSON.parse(stored)[0]).sort()).toEqual(['blocked', 'key', 'ts']);
-    expect(stored).not.toMatch(/Ana|Diaz|716/);
+    // Check for the whole phone number: the random key is hex and can contain '716' by chance.
+    expect(stored).not.toMatch(/Ana|Diaz|7165550123|\(716\)/);
     cleanup();
     Modal = (await import('../components/VerticalTripPlan/WalkUpBookingModal?reload')).default;
     lookupWalkUp.mockResolvedValue({ state: 'booked', ride: { id: 'earlier ride' } });
@@ -337,6 +338,8 @@ describe('the ride time', () => {
   test('is shown as a clock time, or not at all', () => {
     expect(formatRideTime(1700000000000, 'en')).toMatch(/^\d{1,2}:\d{2}\s?(AM|PM)$/);
     expect(formatRideTime(undefined, 'en')).toBe('');
+    // The sentence adds its own period, so the time must not end with one.
+    expect(formatRideTime(1700000000000, 'es')).not.toMatch(/\.$/);
   });
 });
 

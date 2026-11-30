@@ -253,7 +253,8 @@ export const formatPhone = digits => {
 // The time of a booked ride as the rider reads it, such as 3:15 PM.
 export const formatRideTime = (datetime, language = 'en') => {
   if (!Number.isFinite(datetime)) return '';
-  return new Date(datetime).toLocaleTimeString(language === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit' });
+  // The sentence that shows the time adds its own period, so none is kept on the time.
+  return new Date(datetime).toLocaleTimeString(language === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\.$/, '');
 };
 
 export const isEmailShaped = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
