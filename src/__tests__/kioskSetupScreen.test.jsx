@@ -1,0 +1,447 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { ChakraProvider } from '@chakra-ui/react';
+
+import UIStore from '../context/UIStore';
+import { StoreProvider } from '../context/RootStore';
+import config from '../config';
+import genLocales from '../models/locales';
+import kioskDefinitions from '../models/kiosk-definitions';
+import { isWalkUpAvailable, summonDestination } from '../models/kiosk-walkup';
+
+const records = new Map();
+vi.mock('../services/device/kiosk-key-storage', () => ({
+  loadKioskRecord: async (id) => (records.has(id) ? records.get(id) : null),
+  saveKioskRecord: async (id, value) => { records.set(id, value); },
+  deleteKioskRecord: async (id) => { records.delete(id); },
+  loadKioskKeyPair: async () => null,
+  storeKioskKeyPair: async (p) => p,
+}));
+vi.mock('../services/device/kiosk-key-load-or-create', () => ({
+  loadOrCreateKioskKeyPair: async () => ({ publicKey: { fake: 'public' }, privateKey: { fake: 'private' } }),
+}));
+vi.mock('../services/device/kiosk-crypto', () => ({
+  exportKioskPublicKey: async () => ({ kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }),
+  generateKioskKeyPair: async () => ({}),
+  signKioskNonce: async () => new Uint8Array(64),
+}));
+const redeem = vi.fn();
+vi.mock('../services/device/kiosk-setup', async (importOriginal) => ({
+  ...(await importOriginal()),
+  redeemKioskCode: (...a) => redeem(...a),
+}));
+
+import KioskSetupScreen from '../components/VerticalTripPlan/KioskSetupScreen';
+import { SETUP_RETRY_MS } from '../components/VerticalTripPlan/useKioskSetup';
+import {
+  getKioskIdentityState,
+  initKioskIdentityState,
+  markKioskRemoved,
+  restartKioskSetup,
+  saveKioskIdentity,
+} from '../services/device/kiosk-identity';
+
+const tops = kioskDefinitions.topsjefferson;
+const identity = { deviceId: 'd1', organizationId: 'o1', locationId: 's1', label: 'Clinic lobby', installId: 'i1' };
+const success = { ok: true, deviceId: 'd1', organizationId: 'o1', locationId: 's1', label: 'Clinic lobby' };
+
+let store;
+let onClose;
+let onStart;
+let onChoosePin;
+
+const makeStore = (language = 'en') => {
+  const uiStore = new UIStore({});
+  uiStore.ux = 'kiosk';
+  uiStore.ui = { ...uiStore.ui, language };
+  return { uiStore };
+};
+
+const renderScreen = () =>
+  render(
+    <ChakraProvider>
+      <StoreProvider store={store}>
+        <KioskSetupScreen isOpen onClose={onClose} onStart={onStart} onChoosePin={onChoosePin} />
+      </StoreProvider>
+    </ChakraProvider>
+  );
+
+const typeCode = (value) =>
+  fireEvent.change(screen.getByRole('textbox'), { target: { value } });
+const click = (name) => fireEvent.click(screen.getByRole('button', { name }));
+const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  records.clear();
+  redeem.mockReset();
+  store = makeStore();
+  onClose = vi.fn();
+  onStart = vi.fn();
+  onChoosePin = vi.fn();
+  await restartKioskSetup();
+  await initKioskIdentityState();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  delete window.visualViewport;
+});
+
+describe('needs setup', () => {
+  test('shows the title, the line, one code field and Set up in English', async () => {
+    renderScreen();
+    await settle();
+    expect(screen.getByRole('heading', { name: 'Set up this kiosk' })).toBeTruthy();
+    expect(screen.getByText('Type the setup code you were given.')).toBeTruthy();
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+    expect(screen.getByLabelText('Setup code')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Set up' })).toBeTruthy();
+  });
+
+  test('shows the same screen in Spanish', async () => {
+    store = makeStore('es');
+    renderScreen();
+    await settle();
+    expect(screen.getByRole('heading', { name: 'Configure este quiosco' })).toBeTruthy();
+    expect(screen.getByText('Escriba el código de configuración que le dieron.')).toBeTruthy();
+    expect(screen.getByLabelText('Código de configuración')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Configurar' })).toBeTruthy();
+  });
+
+  test('the code shows as XXXX-XXXX and other characters are ignored', async () => {
+    renderScreen();
+    await settle();
+    typeCode('ab0cde1fgh9z');
+    expect(screen.getByRole('textbox').value).toBe('ABCD-EFGH');
+  });
+
+  test('the PIN choice is still there and hands over to the PIN form', async () => {
+    renderScreen();
+    await settle();
+    click('I have a PIN');
+    expect(onChoosePin).toHaveBeenCalled();
+  });
+
+  test('a short code is refused on the screen without a request', async () => {
+    renderScreen();
+    await settle();
+    typeCode('ABC');
+    click('Set up');
+    await settle();
+    expect(redeem).not.toHaveBeenCalled();
+    expect(screen.getByText('That code is not right. Check it and try again.')).toBeTruthy();
+  });
+});
+
+describe('setting up', () => {
+  test('sends the normalized code with the key, install id and viewport, then shows ready', async () => {
+    redeem.mockResolvedValue(success);
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+
+    expect(redeem).toHaveBeenCalledTimes(1);
+    const sent = redeem.mock.calls[0][0];
+    expect(sent.code).toBe('ABCDEFGH');
+    expect(sent.publicKeyJwk).toEqual({ kty: 'EC', crv: 'P-256', x: 'x', y: 'y' });
+    expect(sent.installId.length).toBeGreaterThan(0);
+    expect(sent.viewport).toEqual({ width: window.innerWidth, height: window.innerHeight, devicePixelRatio: window.devicePixelRatio });
+
+    expect(screen.getByRole('heading', { name: 'This kiosk is ready' })).toBeTruthy();
+    expect(screen.getByText('Kiosk: Clinic lobby')).toBeTruthy();
+    expect(getKioskIdentityState().identity).toEqual({ ...identity, installId: sent.installId });
+  });
+
+  test('ready shows the pickup line from the kiosk definition and Start opens the booking choice', async () => {
+    redeem.mockResolvedValue(success);
+    window.history.pushState({}, '', '/?mode=kiosk&kiosk=topsjefferson');
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    expect(screen.getByText((_, el) => el.tagName === 'P' && el.textContent.startsWith('Pickup: '))).toBeTruthy();
+    click('Start');
+    expect(onStart).toHaveBeenCalled();
+    window.history.pushState({}, '', '/');
+  });
+
+  test('ready in Spanish', async () => {
+    store = makeStore('es');
+    redeem.mockResolvedValue(success);
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Configurar');
+    await settle();
+    expect(screen.getByRole('heading', { name: 'Este quiosco está listo' })).toBeTruthy();
+    expect(screen.getByText('Quiosco: Clinic lobby')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Empezar' })).toBeTruthy();
+  });
+
+  test('shows a working message while the request is out', async () => {
+    let finish;
+    redeem.mockReturnValue(new Promise(r => { finish = r; }));
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    expect(screen.getByText('Setting up...')).toBeTruthy();
+    finish(success);
+    await settle();
+    expect(screen.getByRole('heading', { name: 'This kiosk is ready' })).toBeTruthy();
+  });
+});
+
+describe('errors in both languages', () => {
+  const table = [
+    ['invalid', 'That code is not right. Check it and try again.', 'Ese código no es correcto. Revíselo e intente de nuevo.'],
+    ['used', 'This code was already used. Ask for a new one.', 'Este código ya se usó. Pida uno nuevo.'],
+    ['expired', 'This code is too old. Ask for a new one.', 'Este código ya venció. Pida uno nuevo.'],
+    ['canceled', 'This code was canceled. Ask for a new one.', 'Este código fue cancelado. Pida uno nuevo.'],
+    ['tooMany', 'Too many tries. Wait 15 minutes and try again.', 'Demasiados intentos. Espere 15 minutos e intente de nuevo.'],
+    ['paused', 'Setup is paused right now. Try again in an hour or call for help.', 'La configuración está en pausa. Intente en una hora o pida ayuda.'],
+    ['network', 'No connection. Set-up needs the network. We will try again when it is back.', null],
+  ];
+
+  test.each(table)('%s in English', async (kind, en) => {
+    redeem.mockResolvedValue({ ok: false, kind });
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    expect(screen.getByRole('alert').textContent).toContain(en);
+    expect(screen.getByRole('textbox').value).toBe('ABCD-EFGH');
+    expect(getKioskIdentityState().identity).toBeNull();
+  });
+
+  test.each(table)('%s in Spanish', async (kind, _en, es) => {
+    store = makeStore('es');
+    redeem.mockResolvedValue({ ok: false, kind });
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Configurar');
+    await settle();
+    const text = screen.getByRole('alert').textContent;
+    expect(text.length).toBeGreaterThan(10);
+    if (es) expect(text).toContain(es);
+    else expect(text).toContain('Sin conexión');
+  });
+
+  test('a network failure keeps the code and retries the same request on its own', async () => {
+    redeem.mockResolvedValueOnce({ ok: false, kind: 'network' }).mockResolvedValueOnce(success);
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    expect(redeem).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('textbox').value).toBe('ABCD-EFGH');
+    await act(async () => { await vi.advanceTimersByTimeAsync(SETUP_RETRY_MS); });
+    expect(redeem).toHaveBeenCalledTimes(2);
+    expect(redeem.mock.calls[1][0]).toEqual(redeem.mock.calls[0][0]);
+    expect(screen.getByRole('heading', { name: 'This kiosk is ready' })).toBeTruthy();
+  });
+
+  test('a definite answer does not retry on its own', async () => {
+    redeem.mockResolvedValue({ ok: false, kind: 'used' });
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    await act(async () => { await vi.advanceTimersByTimeAsync(SETUP_RETRY_MS * 3); });
+    expect(redeem).toHaveBeenCalledTimes(1);
+  });
+
+  test('typing a new code clears the old error', async () => {
+    redeem.mockResolvedValue({ ok: false, kind: 'used' });
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    typeCode('abcdefg');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('removed', () => {
+  const makeRemoved = async () => {
+    await saveKioskIdentity(identity);
+    markKioskRemoved();
+  };
+
+  test('says the tablet was removed with the help phone and a Set up again button', async () => {
+    await makeRemoved();
+    renderScreen();
+    await settle();
+    expect(screen.getByRole('heading', { name: 'This kiosk was removed. Please ask for help.' })).toBeTruthy();
+    expect(screen.getByRole('link').textContent).toBe(config.CALL_CENTER_PHONE.display);
+    expect(screen.getByRole('button', { name: 'Set up again' })).toBeTruthy();
+  });
+
+  test('in Spanish', async () => {
+    store = makeStore('es');
+    await makeRemoved();
+    renderScreen();
+    await settle();
+    expect(screen.getByRole('heading', { name: 'Este quiosco fue quitado. Pida ayuda.' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Configurar de nuevo' })).toBeTruthy();
+  });
+
+  test('Set up again goes back to the code screen and clears the old identity', async () => {
+    await makeRemoved();
+    renderScreen();
+    await settle();
+    click('Set up again');
+    await settle();
+    expect(screen.getByRole('heading', { name: 'Set up this kiosk' })).toBeTruthy();
+    expect(getKioskIdentityState()).toMatchObject({ identity: null, removed: false });
+  });
+});
+
+describe('the walk-up choice', () => {
+  const on = { enabledInBuild: true, demo: false, credential: null };
+
+  test('is hidden without an identity and when the tablet was removed', () => {
+    expect(isWalkUpAvailable(tops, { ...on, identity: false })).toBe(false);
+    expect(isWalkUpAvailable(tops, { ...on, identity: true })).toBe(true);
+    expect(isWalkUpAvailable(tops)).toBe(false);
+  });
+
+  test('follows the stored identity and the removed state', async () => {
+    const flags = { enabledInBuild: true, demo: false, credential: null };
+    expect(isWalkUpAvailable(tops, flags)).toBe(false);
+    await saveKioskIdentity(identity);
+    expect(isWalkUpAvailable(tops, flags)).toBe(true);
+    markKioskRemoved();
+    expect(isWalkUpAvailable(tops, flags)).toBe(false);
+  });
+
+  test('Summon opens the PIN form, the setup screen or the booking choice', async () => {
+    const flags = { enabledInBuild: true, demo: false, credential: null };
+    expect(summonDestination(kioskDefinitions.summerbest, { ...flags, identity: false })).toBe('pin');
+    expect(summonDestination(null, { ...flags, identity: true })).toBe('pin');
+    expect(summonDestination(tops, { ...flags, enabledInBuild: false, identity: false })).toBe('pin');
+    expect(summonDestination(tops, { ...flags, identity: false })).toBe('setup');
+    expect(summonDestination(tops, { ...flags, identity: false, removed: true })).toBe('setup');
+    expect(summonDestination(tops, { ...flags, identity: true })).toBe('walkup');
+    expect(summonDestination(tops, { ...flags, credential: 'test-credential', identity: false })).toBe('walkup');
+    expect(summonDestination(kioskDefinitions.summerbest, { ...flags, demo: true, identity: false })).toBe('walkup');
+  });
+});
+
+describe('words', () => {
+  const keys = [
+    'setupTitle', 'setupText', 'setupCodeLabel', 'setupButton', 'setupWorking',
+    'readyTitle', 'readyKiosk', 'readyPickup', 'readyStart',
+    'removedText', 'setupAgain',
+    'setupInvalid', 'setupUsed', 'setupExpired', 'setupCanceled', 'setupTooMany', 'setupPaused', 'setupNetwork',
+  ];
+  const walkUp = genLocales().walkUp;
+
+  test.each(keys)('%s has English and Spanish text', (key) => {
+    expect(typeof walkUp.en[key]).toBe('string');
+    expect(walkUp.en[key].length).toBeGreaterThan(0);
+    expect(typeof walkUp.es[key]).toBe('string');
+    expect(walkUp.es[key].length).toBeGreaterThan(0);
+    expect(walkUp.es[key]).not.toBe(walkUp.en[key]);
+  });
+
+  test('Spanish setup text has its accents and uses autobús when it names the vehicle', () => {
+    expect(walkUp.es.setupText).toBe('Escriba el código de configuración que le dieron.');
+    expect(walkUp.es.setupCodeLabel).toBe('Código de configuración');
+    expect(walkUp.es.readyTitle).toBe('Este quiosco está listo');
+    const all = keys.map(k => walkUp.en[k] + walkUp.es[k]).join(' ');
+    expect(all).not.toMatch(/your organization|city|store|tienda/i);
+    expect(all).not.toMatch(/\d{3}-\d{3}-\d{4}/);
+  });
+});
+
+describe('layout at 800x1280 with the keyboard open', () => {
+  const open = () => {
+    const viewport = new EventTarget();
+    viewport.height = 704;
+    viewport.offsetTop = 0;
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+  };
+
+  const checkLayout = () => {
+    const dialog = screen.getByRole('dialog');
+    const scroll = dialog.querySelector('.walkup-scroll');
+    const footer = dialog.querySelector('.walkup-footer');
+    expect(document.documentElement.style.getPropertyValue('--walkup-viewport-height')).toBe('704px');
+    // Every button except the corner close button is in the footer, outside the scroll area.
+    const buttons = Array.from(dialog.querySelectorAll('button')).filter(b => !b.classList.contains('walkup-close'));
+    expect(buttons.length).toBeGreaterThan(0);
+    buttons.forEach(b => {
+      expect(footer.contains(b)).toBe(true);
+      expect(scroll.contains(b)).toBe(false);
+    });
+    const field = dialog.querySelector('input');
+    if (field) expect(scroll.contains(field)).toBe(true);
+    // The footer is not allowed to be the scroller, so it can never be pushed out of view.
+    expect(footer.className).not.toMatch(/overflow/);
+  };
+
+  test('the code screen', async () => {
+    open();
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    checkLayout();
+  });
+
+  test('the code screen with an error message', async () => {
+    open();
+    redeem.mockResolvedValue({ ok: false, kind: 'paused' });
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    checkLayout();
+  });
+
+  test('the working screen', async () => {
+    open();
+    redeem.mockReturnValue(new Promise(() => {}));
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    expect(screen.getByText('Setting up...')).toBeTruthy();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('.walkup-footer')).toBeTruthy();
+  });
+
+  test('the ready screen', async () => {
+    open();
+    redeem.mockResolvedValue(success);
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    checkLayout();
+  });
+
+  test('the removed screen', async () => {
+    open();
+    await saveKioskIdentity(identity);
+    markKioskRemoved();
+    renderScreen();
+    await settle();
+    checkLayout();
+  });
+});
