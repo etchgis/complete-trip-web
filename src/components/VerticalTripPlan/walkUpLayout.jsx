@@ -113,23 +113,66 @@ export const BigKeyboardStyles = () => (
   />
 );
 
+// At or below this visible height the footer buttons and spacing shrink so
+// the body keeps room to scroll.
+export const COMPACT_MAX_HEIGHT = 800;
+
+// Every open form shares one set of listeners and one set of numbers on the
+// page root, so one form closing never clears what another still needs.
+let openForms = 0;
+let stopWatching = null;
+
+const watchVisibleHeight = () => {
+  const root = document.documentElement;
+  const viewport = window.visualViewport;
+  const update = event => {
+    const height = viewport ? viewport.height : window.innerHeight;
+    if (viewport) {
+      root.style.setProperty('--walkup-viewport-height', `${viewport.height}px`);
+      root.style.setProperty('--walkup-viewport-top', `${viewport.offsetTop}px`);
+    }
+    root.classList.toggle('walkup-compact', height <= COMPACT_MAX_HEIGHT);
+    // When the keyboard opens or closes, keep the field being typed in centered.
+    const active = document.activeElement;
+    if (event && active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) && active.closest('.walkup-dialog')
+      && typeof active.scrollIntoView === 'function') {
+      active.scrollIntoView({ block: 'center' });
+    }
+  };
+  // A focused field is scrolled into view inside the body, above the keyboard.
+  const onFocus = event => {
+    const target = event.target;
+    if (!target || !target.closest || !target.closest('.walkup-dialog')) return;
+    if (!/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'nearest' });
+  };
+  update();
+  const source = viewport || window;
+  source.addEventListener('resize', update);
+  if (viewport) viewport.addEventListener('scroll', update);
+  document.addEventListener('focusin', onFocus);
+  return () => {
+    source.removeEventListener('resize', update);
+    if (viewport) viewport.removeEventListener('scroll', update);
+    document.removeEventListener('focusin', onFocus);
+    root.style.removeProperty('--walkup-viewport-height');
+    root.style.removeProperty('--walkup-viewport-top');
+    root.classList.remove('walkup-compact');
+  };
+};
+
 // Keep the dialog within the part of the screen above the device keyboard.
 export const useVisualViewport = isOpen => {
   useEffect(() => {
-    if (!isOpen || !window.visualViewport) return undefined;
-    const viewport = window.visualViewport;
-    const update = () => {
-      document.documentElement.style.setProperty('--walkup-viewport-height', `${viewport.height}px`);
-      document.documentElement.style.setProperty('--walkup-viewport-top', `${viewport.offsetTop}px`);
-    };
-    update();
-    viewport.addEventListener('resize', update);
-    viewport.addEventListener('scroll', update);
+    if (!isOpen) return undefined;
+    if (openForms === 0) stopWatching = watchVisibleHeight();
+    openForms += 1;
     return () => {
-      viewport.removeEventListener('resize', update);
-      viewport.removeEventListener('scroll', update);
-      document.documentElement.style.removeProperty('--walkup-viewport-height');
-      document.documentElement.style.removeProperty('--walkup-viewport-top');
+      openForms -= 1;
+      if (openForms === 0 && stopWatching) {
+        stopWatching();
+        stopWatching = null;
+      }
     };
   }, [isOpen]);
 };
@@ -137,12 +180,14 @@ export const useVisualViewport = isOpen => {
 export const WalkUpLayoutStyles = () => (
   <Global styles={{
     ':root': { '--walkup-fallback-height': '100vh', '@supports (height: 100dvh)': { '--walkup-fallback-height': '100dvh' } },
-    '@media (max-height: 800px)': {
-      '.walkup-close': { minHeight: '56px !important', minWidth: '56px !important' },
-      '.walkup-footer': { paddingTop: '4px', paddingBottom: '8px' },
-      '.walkup-footer > div': { gap: '4px !important' },
-      '.walkup-footer button': { minHeight: '56px !important', paddingTop: '4px', paddingBottom: '4px' },
-      '.walkup-footer > div > :not(style) ~ :not(style)': { marginTop: '0 !important' },
+    '.walkup-footer': {
+      maxHeight: 'calc(var(--walkup-viewport-height, var(--walkup-fallback-height, 100vh)) * 0.85)',
+      overflowY: 'auto',
     },
+    '.walkup-compact .walkup-close': { minHeight: '56px !important', minWidth: '56px !important' },
+    '.walkup-compact .walkup-footer': { paddingTop: '4px', paddingBottom: '8px' },
+    '.walkup-compact .walkup-footer > div': { gap: '4px !important' },
+    '.walkup-compact .walkup-footer button': { minHeight: '56px !important', paddingTop: '4px', paddingBottom: '4px' },
+    '.walkup-compact .walkup-footer > div > :not(style) ~ :not(style)': { marginTop: '0 !important' },
   }} />
 );
