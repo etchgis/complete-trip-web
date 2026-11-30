@@ -43,11 +43,24 @@ describe('isWalkUpAvailable', () => {
       throw new Error('storage unavailable');
     });
     try {
+      vi.stubEnv('VITE_KIOSK_ALLOW_ORG_OVERRIDE', 'true');
       expect(getKioskDeviceCredential()).toBeNull();
       expect(isWalkUpAvailable(tops, { enabledInBuild: true, demo: false })).toBe(false);
     } finally {
+      vi.unstubAllEnvs();
       getItem.mockRestore();
     }
+  });
+});
+
+describe('the browser-storage credential', () => {
+  afterEach(() => { vi.unstubAllEnvs(); localStorage.clear(); });
+
+  test('is read only in a build that allows it', () => {
+    localStorage.setItem('kioskDeviceCredential', 'cred-abc');
+    expect(getKioskDeviceCredential()).toBeNull();
+    vi.stubEnv('VITE_KIOSK_ALLOW_ORG_OVERRIDE', 'true');
+    expect(getKioskDeviceCredential()).toBe('cred-abc');
   });
 });
 

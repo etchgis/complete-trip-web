@@ -30,8 +30,12 @@ import replies from './fixtures/kioskReplies.json';
 const captured = name => vi.fn().mockResolvedValue({ status: replies[name].status, json: async () => replies[name].body });
 const reply = (status, body) => vi.fn().mockResolvedValue({ status, json: async () => body });
 
-beforeEach(() => localStorage.setItem('kioskDeviceCredential', 'cred-abc'));
+beforeEach(() => {
+  vi.stubEnv('VITE_KIOSK_ALLOW_ORG_OVERRIDE', 'true');
+  localStorage.setItem('kioskDeviceCredential', 'cred-abc');
+});
 afterEach(() => {
+  vi.unstubAllEnvs();
   localStorage.clear();
   vi.unstubAllGlobals();
 });
@@ -194,5 +198,36 @@ describe('rides walk-up calls with a device token', () => {
       .rejects.toMatchObject({ status: 401, code: 'DEVICE_NOT_TRUSTED' });
     expect(fetch).not.toHaveBeenCalled();
     vi.doUnmock('../services/device/kiosk-token');
+  });
+});
+
+describe('the browser-storage credential', () => {
+  test('is ignored when the build does not allow it', async () => {
+    vi.unstubAllEnvs();
+    localStorage.setItem('kioskDeviceCredential', 'cred-abc');
+    vi.resetModules();
+    vi.doMock('../services/device/kiosk-token', () => ({ getKioskToken: vi.fn().mockResolvedValue('tok-live') }));
+    const { default: freshRides } = await import('../services/transport/rides');
+    const fetchMock = reply(200, { id: 'ride-1' });
+    vi.stubGlobal('fetch', fetchMock);
+    await freshRides.requestWalkUp({ firstName: 'Ana', lastName: 'Diaz', phone: '7165550123', dropoff: {}, passengers: 1, language: 'en', idempotencyKey: 'k' });
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer tok-live');
+    vi.doUnmock('../services/device/kiosk-token');
+  });
+
+  test('with an identity but no token yet, the call is a retryable network error', async () => {
+    vi.unstubAllEnvs();
+    localStorage.clear();
+    vi.resetModules();
+    vi.doMock('../services/device/kiosk-token', () => ({ getKioskToken: vi.fn().mockResolvedValue(null) }));
+    vi.doMock('../services/device/kiosk-identity', () => ({ hasUsableKioskIdentity: () => true }));
+    const { default: freshRides } = await import('../services/transport/rides');
+    vi.stubGlobal('fetch', vi.fn());
+    await expect(freshRides.requestWalkUp({ firstName: 'A', lastName: 'B', phone: '7165550123', dropoff: {}, language: 'en', idempotencyKey: 'k' }))
+      .rejects.toMatchObject({ retryable: true });
+    await expect(freshRides.lookupWalkUp({ idempotencyKey: 'k' })).rejects.toMatchObject({ retryable: true });
+    expect(fetch).not.toHaveBeenCalled();
+    vi.doUnmock('../services/device/kiosk-token');
+    vi.doUnmock('../services/device/kiosk-identity');
   });
 });

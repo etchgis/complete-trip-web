@@ -24,10 +24,10 @@ export const isWalkUpDemoActive = () =>
 
 const CREDENTIAL_KEY = 'kioskDeviceCredential';
 
-// The credential that proves this device is a trusted shared kiosk. Enrolling a
-// device is not built yet, so nothing writes this key today and it is always
-// missing in practice.
+// A credential kept in browser storage, for test builds only. A production
+// build never reads it. Real kiosks use a token from their own key.
 export const getKioskDeviceCredential = () => {
+  if (import.meta.env.VITE_KIOSK_ALLOW_ORG_OVERRIDE !== 'true') return null;
   try {
     return window.localStorage.getItem(CREDENTIAL_KEY) || null;
   } catch (e) {
@@ -35,10 +35,13 @@ export const getKioskDeviceCredential = () => {
   }
 };
 
+// Whether this kiosk's site offers booking with a name and phone number. Today
+// the kiosk definition says so; later the answer can come from the server.
+export const kioskOffersNamePhone = (kioskConfig) => Boolean(kioskConfig?.walkUpBooking);
+
 /**
  * Whether Summon Shuttle should offer the name and phone choice: the build and
- * the site turn it on, and the tablet has a store identity (or the test
- * credential is set).
+ * the site turn it on, and the kiosk has an identity that was not removed.
  *
  * @param {object|null} kioskConfig the current kiosk definition
  * @param {object} [flags] overrides for tests
@@ -48,29 +51,27 @@ export const isWalkUpAvailable = (
   {
     enabledInBuild = walkUpEnabledInBuild,
     demo = isWalkUpDemoActive(),
-    credential = getKioskDeviceCredential(),
     identity = hasUsableKioskIdentity(),
   } = {}
 ) => {
   if (demo) return true;
-  return Boolean(enabledInBuild && kioskConfig?.walkUpBooking && (identity || credential));
+  return Boolean(enabledInBuild && kioskOffersNamePhone(kioskConfig) && identity);
 };
 
 /**
  * Where Summon Shuttle goes: 'walkup' (the name and phone choice), 'setup' (the
- * store code screen) or 'pin' (the PIN form, as it always was).
+ * kiosk code screen) or 'pin' (the PIN form, as it always was).
  */
 export const summonDestination = (
   kioskConfig,
   {
     enabledInBuild = walkUpEnabledInBuild,
     demo = isWalkUpDemoActive(),
-    credential = getKioskDeviceCredential(),
     identity = hasUsableKioskIdentity(),
   } = {}
 ) => {
-  if (isWalkUpAvailable(kioskConfig, { enabledInBuild, demo, credential, identity })) return 'walkup';
-  if (enabledInBuild && kioskConfig?.walkUpBooking) return 'setup';
+  if (isWalkUpAvailable(kioskConfig, { enabledInBuild, demo, identity })) return 'walkup';
+  if (enabledInBuild && kioskOffersNamePhone(kioskConfig)) return 'setup';
   return 'pin';
 };
 

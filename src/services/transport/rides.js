@@ -2,6 +2,7 @@ import config from '../../config';
 import { GATE_REFUSAL_CODES, RideRequestError } from './rideRequestError';
 import { getKioskDeviceCredential, isWalkUpDemoActive } from '../../models/kiosk-walkup';
 import { getKioskToken } from '../device/kiosk-token';
+import { hasUsableKioskIdentity } from '../device/kiosk-identity';
 import { demoPinRequest, demoWalkUpRequest } from './demoRides';
 
 export { RideRequestError, GATE_REFUSAL_CODES };
@@ -11,9 +12,16 @@ export { RideRequestError, GATE_REFUSAL_CODES };
 const codeOf = json => json?.error?.code ?? json?.code;
 const messageOf = json => json?.error?.message ?? json?.message;
 
-// The test credential in browser storage wins when it is set. Otherwise the
-// walk-up calls use the short-lived token that the tablet's own key earns.
-const walkUpCredential = async () => getKioskDeviceCredential() || (await getKioskToken());
+// The walk-up calls use the short-lived token that the kiosk's own key earns.
+// A test build may set a credential in browser storage instead.
+const walkUpCredential = async () => {
+  const credential = getKioskDeviceCredential() || (await getKioskToken());
+  if (credential) return credential;
+  // A kiosk that is set up but has no token yet (the network is down) has not
+  // been refused. Nothing was sent, so the caller may try again.
+  if (hasUsableKioskIdentity()) throw new RideRequestError('no kiosk token yet', { retryable: true });
+  return null;
+};
 
 const rides = {
 
@@ -92,14 +100,10 @@ const rides = {
     });
   },
 
-  // Books a ride for a rider at a trusted shared kiosk, using a name and phone
-  // number instead of a PIN.
-  //
-  // NOT BUILT YET: the rides service has no /kiosk/request route today, so a
-  // real call would fail. The switch that offers this flow must stay off
-  // outside the demo. The Bearer device credential is what the server would
-  // trust; the x-api-key is sent only because the gateway requires it, and it
-  // is public, so it proves nothing about the caller.
+  // Books a ride for a rider at a kiosk, using a name and phone number instead
+  // of a PIN. The Bearer token is what the server trusts; the x-api-key is sent
+  // only because the gateway requires it, and it is public, so it proves
+  // nothing about the caller.
   requestWalkUp({ firstName, lastName, phone, email, dropoff, passengers, language, idempotencyKey }) {
     if (isWalkUpDemoActive()) return demoWalkUpRequest({ phone, idempotencyKey });
     return walkUpCredential().then((credential) => {
