@@ -32,14 +32,25 @@ const fromBase64Url = (text) => {
   return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
 };
 
+// A sign-in call that has not answered by now is given up, so a half-dead
+// connection cannot hold a booking.
+const CALL_TIMEOUT_MS = 10000;
+
 const post = async (path, payload) => {
-  const response = await fetch(`${config.SERVICES.signin.url}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const body = await response.json().catch(() => null);
-  return { status: response.status, code: body?.code || body?.error?.code || null, body };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CALL_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${config.SERVICES.signin.url}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const body = await response.json().catch(() => null);
+    return { status: response.status, code: body?.code || body?.error?.code || null, body };
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 const REMOVED_CODES = ['DEVICE_REVOKED'];
@@ -87,6 +98,8 @@ const refresh = async (identity) => {
   } catch (e) {
     result = null;
   }
+  // The kiosk was set up again while this ran: the answer is for the old identity.
+  if (getKioskIdentityState().identity?.deviceId !== identity.deviceId) return null;
   if (result === 'removed') {
     held = null;
     markKioskRemoved();
@@ -104,18 +117,28 @@ const refresh = async (identity) => {
   return heldIsValid() ? held.token : null;
 };
 
-/**
- * A current kiosk token for the Rides calls, or null when there is none. It
- * refreshes in the background of the caller when under 2 minutes remain, and
- * keeps using the held token while the network or the service is down.
- */
-export const getKioskToken = async () => {
-  const { identity, removed } = (await initKioskIdentityState(), getKioskIdentityState());
-  if (!identity || removed) return null;
-  if (held && held.expiresAt - Date.now() >= REFRESH_BEFORE_MS) return held.token;
-  if (heldIsValid() && Date.now() < nextTryAt) return held.token;
+/** Resolves when a refresh that is running has finished. */
+export const kioskTokenRefreshDone = () => inFlight || Promise.resolve();
+
+const startRefresh = (identity) => {
   if (!inFlight) {
     inFlight = refresh(identity).finally(() => { inFlight = null; });
   }
   return inFlight;
+};
+
+/**
+ * A current kiosk token for the Rides calls, or null when there is none. While
+ * the held token is still good it is returned at once, and a refresh that is
+ * due runs behind it. A failed refresh keeps the held token until it expires.
+ */
+export const getKioskToken = async () => {
+  const { identity, removed } = (await initKioskIdentityState(), getKioskIdentityState());
+  if (!identity || removed) return null;
+  if (heldIsValid()) {
+    const due = held.expiresAt - Date.now() < REFRESH_BEFORE_MS;
+    if (due && Date.now() >= nextTryAt) startRefresh(identity);
+    return held.token;
+  }
+  return startRefresh(identity);
 };

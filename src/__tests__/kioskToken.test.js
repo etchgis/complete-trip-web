@@ -16,8 +16,8 @@ vi.mock('../services/device/kiosk-key-storage', () => ({
 }));
 
 import { generateKioskKeyPair } from '../services/device/kiosk-crypto';
-import { getKioskIdentityState, restartKioskSetup, saveKioskIdentity } from '../services/device/kiosk-identity';
-import { forgetHeldKioskToken, getKioskToken, waitAfterFailures } from '../services/device/kiosk-token';
+import { forgetKioskIdentityState, getKioskIdentityState, saveKioskIdentity } from '../services/device/kiosk-identity';
+import { forgetHeldKioskToken, getKioskToken, kioskTokenRefreshDone, waitAfterFailures } from '../services/device/kiosk-token';
 
 const identity = { deviceId: 'dev-1', organizationId: 'o1', locationId: 's1', label: 'Clinic lobby', installId: 'i1' };
 const NOW = Date.parse('2026-12-01T12:00:00Z');
@@ -42,7 +42,7 @@ beforeEach(async () => {
   saveRecord.mockClear();
   deleteRecord.mockClear();
   keyPair = await generateKioskKeyPair();
-  await restartKioskSetup();
+  await forgetKioskIdentityState();
   await saveKioskIdentity(identity);
   deleteRecord.mockClear();
   saveRecord.mockClear();
@@ -106,6 +106,9 @@ describe('getKioskToken', () => {
     script.push(challengeOk(), tokenOk('tok-1'), challengeOk(), tokenOk('tok-2'));
     await getKioskToken();
     vi.setSystemTime(NOW + 13.5 * 60 * 1000);
+    // The held token is still good, so the caller gets it at once and the refresh runs behind.
+    expect(await getKioskToken()).toBe('tok-1');
+    await kioskTokenRefreshDone();
     expect(await getKioskToken()).toBe('tok-2');
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
@@ -117,6 +120,7 @@ describe('getKioskToken', () => {
 
     script.push(new TypeError('Failed to fetch'));
     expect(await getKioskToken()).toBe('tok-1');
+    await kioskTokenRefreshDone();
     expect(fetchMock).toHaveBeenCalledTimes(3);
 
     // Inside the wait there is no new request.
@@ -128,12 +132,15 @@ describe('getKioskToken', () => {
     vi.setSystemTime(NOW + 14 * 60 * 1000 + 5100);
     script.push(json(503, { code: 'DOWN' }));
     expect(await getKioskToken()).toBe('tok-1');
+    await kioskTokenRefreshDone();
     expect(fetchMock).toHaveBeenCalledTimes(4);
     vi.setSystemTime(NOW + 14 * 60 * 1000 + 5100 + 9000);
     await getKioskToken();
     expect(fetchMock).toHaveBeenCalledTimes(4);
     vi.setSystemTime(NOW + 14 * 60 * 1000 + 5100 + 10100);
     script.push(challengeOk(), tokenOk('tok-2'));
+    expect(await getKioskToken()).toBe('tok-1');
+    await kioskTokenRefreshDone();
     expect(await getKioskToken()).toBe('tok-2');
 
     expect(getKioskIdentityState()).toMatchObject({ identity, removed: false });
@@ -172,6 +179,8 @@ describe('getKioskToken', () => {
     await getKioskToken();
     vi.setSystemTime(NOW + 14 * 60 * 1000);
     script.push(json(403, { code: 'DEVICE_REVOKED' }));
+    await getKioskToken();
+    await kioskTokenRefreshDone();
     expect(await getKioskToken()).toBeNull();
     expect(getKioskIdentityState()).toMatchObject({ removed: true, identity });
     expect(deleteRecord).not.toHaveBeenCalled();
@@ -193,7 +202,7 @@ describe('getKioskToken', () => {
   });
 
   test('with no identity it asks for nothing', async () => {
-    await restartKioskSetup();
+    await forgetKioskIdentityState();
     expect(await getKioskToken()).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -205,10 +214,44 @@ describe('getKioskToken', () => {
     script.push(new TypeError('Failed to fetch'));
     vi.setSystemTime(NOW + 14 * 60 * 1000);
     await getKioskToken();
+    await kioskTokenRefreshDone();
     expect(globalThis.localStorage.setItem).not.toHaveBeenCalled();
     expect(JSON.stringify([...records.values()])).not.toContain('secret-token-value');
     expect(JSON.stringify(saveRecord.mock.calls)).not.toContain('secret-token-value');
     expect(JSON.stringify(spies.flatMap(s => s.mock.calls))).not.toContain('secret-token-value');
     spies.forEach(s => s.mockRestore());
+  });
+
+  test('a held token that is still good is returned at once while the refresh is slow', async () => {
+    script.push(challengeOk(), tokenOk('tok-1'));
+    await getKioskToken();
+    vi.setSystemTime(NOW + 14 * 60 * 1000);
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    const started = Date.now();
+    expect(await getKioskToken()).toBe('tok-1');
+    expect(Date.now()).toBe(started);
+  });
+
+  test('a sign-in call that never answers is cut off after 10 seconds', async () => {
+    fetchMock.mockImplementation((url, options) => new Promise((resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(new TypeError('aborted')));
+    }));
+    const pending = getKioskToken();
+    await vi.advanceTimersByTimeAsync(10100);
+    expect(await pending).toBeNull();
+    expect(getKioskIdentityState()).toMatchObject({ identity, removed: false });
+  });
+
+  test('a refresh that finishes after a new setup does not mark the new identity removed', async () => {
+    script.push(challengeOk(), tokenOk('tok-1'));
+    await getKioskToken();
+    vi.setSystemTime(NOW + 14 * 60 * 1000);
+    let answer;
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    await getKioskToken();
+    await saveKioskIdentity({ ...identity, deviceId: 'dev-2' });
+    answer(json(403, { code: 'DEVICE_REVOKED' }));
+    await kioskTokenRefreshDone();
+    expect(getKioskIdentityState()).toMatchObject({ removed: false });
   });
 });
