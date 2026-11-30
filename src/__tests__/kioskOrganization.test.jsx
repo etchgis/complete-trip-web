@@ -8,7 +8,7 @@ import { StoreProvider } from '../context/RootStore';
 import ShuttleSummonModal from '../components/VerticalTripPlan/ShuttleSummonModal';
 import kioskDefinitions, { getKioskOrganizationId } from '../models/kiosk-definitions';
 
-const NFTA = '3738f2ea-ddc0-4d86-9a8a-4f2ed531a486';
+const DEFAULT_ORG = '3738f2ea-ddc0-4d86-9a8a-4f2ed531a486';
 const OTHER = 'e8065a93-f0c4-468b-a47b-d9574eecb179';
 
 vi.mock('../hooks/useServiceAvailability', () => ({
@@ -25,18 +25,18 @@ afterEach(() => {
 });
 
 describe('kiosk organization', () => {
-  test('every definition names the NFTA organization', () => {
-    for (const def of Object.values(kioskDefinitions)) expect(def.organizationId).toBe(NFTA);
+  test('every definition names the default organization', () => {
+    for (const def of Object.values(kioskDefinitions)) expect(def.organizationId).toBe(DEFAULT_ORG);
   });
 
-  test('default is the NFTA organization', () => {
+  test('default is the default organization', () => {
     setUrl('');
-    expect(getKioskOrganizationId()).toBe(NFTA);
+    expect(getKioskOrganizationId()).toBe(DEFAULT_ORG);
   });
 
   test('org in the URL is ignored without the build flag', () => {
     setUrl(`&org=${OTHER}`);
-    expect(getKioskOrganizationId()).toBe(NFTA);
+    expect(getKioskOrganizationId()).toBe(DEFAULT_ORG);
   });
 
   test('org in the URL is used with the build flag', () => {
@@ -48,7 +48,7 @@ describe('kiosk organization', () => {
   test('a value that is not a uuid is ignored even with the flag', () => {
     vi.stubEnv('VITE_KIOSK_ALLOW_ORG_OVERRIDE', 'true');
     setUrl('&org=nope');
-    expect(getKioskOrganizationId()).toBe(NFTA);
+    expect(getKioskOrganizationId()).toBe(DEFAULT_ORG);
   });
 });
 
@@ -60,7 +60,7 @@ describe('PIN request body', () => {
     uiStore.ux = 'kiosk';
     const store = {
       uiStore,
-      trip: { request: { destination: { title: 'Tops', address: '1 Main St', point: { lat: 42.9, lng: -78.8 } } } },
+      trip: { request: { destination: { title: 'Sample Place', address: '1 Main St', point: { lat: 42.9, lng: -78.8 } } } },
     };
     render(
       <ChakraProvider>
@@ -80,9 +80,9 @@ describe('PIN request body', () => {
     return JSON.parse(fetchMock.mock.calls[0][1].body);
   };
 
-  test('carries the NFTA organization by default', async () => {
+  test('carries the default organization by default', async () => {
     setUrl('');
-    expect((await bookWith()).organization).toBe(NFTA);
+    expect((await bookWith()).organization).toBe(DEFAULT_ORG);
   });
 
   test('carries the chosen organization when the override is allowed', async () => {
