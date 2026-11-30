@@ -71,3 +71,21 @@ export const storeKioskKeyPair = (keyPair) => withStore('readwrite', (store, set
     existing.onerror = () => setError(existing.error);
   };
 });
+
+// Small records (the store identity, the install id) live in the same object
+// store as the key pair, under their own ids, so the key pair is never touched.
+/** Return the stored record, or null if none exists. Storage errors reject. */
+export const loadKioskRecord = (id) => withStore('readonly', (store, setResult) => {
+  const request = store.get(id);
+  request.onsuccess = () => setResult(request.result === undefined ? null : request.result);
+});
+
+/** Store a record, replacing any record with the same id. */
+export const saveKioskRecord = (id, value) => withStore('readwrite', (store) => {
+  store.put(value, id).onsuccess = () => {};
+});
+
+/** Remove one record by id. */
+export const deleteKioskRecord = (id) => withStore('readwrite', (store) => {
+  store.delete(id).onsuccess = () => {};
+});
