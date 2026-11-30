@@ -26,7 +26,9 @@ import {
   loadKioskIdentity,
   markKioskRemoved,
   requestPersistentStorage,
-  restartKioskSetup,
+  beginSetupAgain,
+  endSetupAgain,
+  forgetKioskIdentityState,
   saveKioskIdentity,
 } from '../services/device/kiosk-identity';
 
@@ -37,7 +39,7 @@ beforeEach(async () => {
   saveRecord.mockClear();
   deleteRecord.mockClear();
   failReads = false;
-  await restartKioskSetup();
+  await forgetKioskIdentityState();
   deleteRecord.mockClear();
 });
 
@@ -75,16 +77,44 @@ describe('kiosk identity', () => {
     stop();
   });
 
-  test('a removed tablet is not usable but its identity and records stay until Set up again', async () => {
+  test('a removed kiosk is not usable but its identity and records stay', async () => {
     await saveKioskIdentity(identity);
     markKioskRemoved();
     expect(getKioskIdentityState().removed).toBe(true);
     expect(hasUsableKioskIdentity()).toBe(false);
     expect(deleteRecord).not.toHaveBeenCalled();
     expect(await loadKioskIdentity()).toEqual(identity);
-    await restartKioskSetup();
-    expect(getKioskIdentityState()).toMatchObject({ identity: null, removed: false });
-    expect(await loadKioskIdentity()).toBeNull();
+  });
+
+  test('setting up again keeps the old record until a new setup is saved', async () => {
+    await saveKioskIdentity(identity);
+    markKioskRemoved();
+    beginSetupAgain();
+    expect(getKioskIdentityState()).toMatchObject({ settingUpAgain: true, identity, removed: true });
+    expect(deleteRecord).not.toHaveBeenCalled();
+    expect(await loadKioskIdentity()).toEqual(identity);
+    const next = { ...identity, deviceId: 'd2' };
+    await saveKioskIdentity(next);
+    expect(getKioskIdentityState()).toMatchObject({ settingUpAgain: false, removed: false, identity: next });
+  });
+
+  test('leaving the setup screen goes back to the removed screen without deleting anything', async () => {
+    await saveKioskIdentity(identity);
+    markKioskRemoved();
+    beginSetupAgain();
+    endSetupAgain();
+    expect(getKioskIdentityState()).toMatchObject({ settingUpAgain: false, removed: true, identity });
+    expect(deleteRecord).not.toHaveBeenCalled();
+  });
+
+  test('a failed read at start is flagged and is not the same as no identity', async () => {
+    await saveKioskIdentity(identity);
+    await forgetKioskIdentityState();
+    failReads = true;
+    await initKioskIdentityState();
+    expect(getKioskIdentityState()).toMatchObject({ readFailed: true, identity: null });
+    expect(deleteRecord).not.toHaveBeenCalled();
+    expect(records.has('identity')).toBe(true);
   });
 
   test('a storage read error does not clear anything', async () => {

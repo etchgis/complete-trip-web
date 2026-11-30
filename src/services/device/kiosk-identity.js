@@ -6,9 +6,11 @@ const INSTALL_ID = 'installId';
 const FIELDS = ['deviceId', 'organizationId', 'locationId', 'label', 'installId'];
 
 // What the screens and the walk-up switches read. "removed" means the sign-in
-// service said this tablet was taken out; the stored records stay until the
-// person taps Set up again.
-let state = { loaded: false, identity: null, removed: false };
+// service said this kiosk was taken out. It is kept in memory only, so a page
+// reload asks the service again. "settingUpAgain" shows the code screen while
+// the old records stay in place until a new setup is saved. "readFailed" means
+// the stored identity could not be read, which is not the same as having none.
+let state = { loaded: false, identity: null, removed: false, settingUpAgain: false, readFailed: false };
 const listeners = new Set();
 
 const setState = (next) => {
@@ -39,7 +41,7 @@ export const saveKioskIdentity = async (identity) => {
   const clean = {};
   FIELDS.forEach((field) => { clean[field] = identity[field]; });
   await saveKioskRecord(IDENTITY_ID, clean);
-  setState({ loaded: true, identity: clean, removed: false });
+  setState({ loaded: true, identity: clean, removed: false, settingUpAgain: false, readFailed: false });
   return clean;
 };
 
@@ -49,23 +51,31 @@ export const clearKioskIdentity = () => deleteKioskRecord(IDENTITY_ID);
 /** Load the stored identity into the shared state, once. */
 export const initKioskIdentityState = async () => {
   if (state.loaded) return state;
-  const identity = await loadKioskIdentity();
-  if (!state.loaded) setState({ loaded: true, identity, removed: false });
+  let identity = null;
+  let readFailed = false;
+  try {
+    identity = (await loadKioskRecord(IDENTITY_ID)) || null;
+  } catch (e) {
+    readFailed = true;
+  }
+  if (!state.loaded) setState({ loaded: true, identity, removed: false, readFailed });
   return state;
 };
 
-/** The sign-in service said this tablet is gone. Nothing is deleted here. */
+/** The sign-in service said this kiosk is gone. Nothing is deleted here. */
 export const markKioskRemoved = () => setState({ removed: true });
 
-/** Set up again: forget the old identity and go back to the code screen. */
-export const restartKioskSetup = async () => {
-  try {
-    await clearKioskIdentity();
-  } catch (e) {
-    // If the delete fails the old record is read again on the next start.
-  }
-  setState({ loaded: true, identity: null, removed: false });
+/** Show the code screen again. The old records stay until a new setup is saved. */
+export const beginSetupAgain = () => setState({ settingUpAgain: true });
+
+/** Leave the code screen without a new setup. */
+export const endSetupAgain = () => {
+  if (state.settingUpAgain) setState({ settingUpAgain: false });
 };
+
+/** Forget what is held in memory. Stored records are not touched. */
+export const forgetKioskIdentityState = async () =>
+  setState({ loaded: true, identity: null, removed: false, settingUpAgain: false, readFailed: false });
 
 /** A random id made once for this browser and kept with the identity. */
 export const getOrCreateInstallId = async () => {
