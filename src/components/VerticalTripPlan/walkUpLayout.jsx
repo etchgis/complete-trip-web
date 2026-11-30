@@ -1,6 +1,6 @@
 // Sizes shared by the walk-up screens on the shared tablet and the large shared screen.
 import { Global } from '@emotion/react';
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { isTabletKiosk } from '../../models/kiosk-layout';
 
 // Screens at least this wide (the shared tablet and the large shared screen)
@@ -122,48 +122,79 @@ export const COMPACT_MAX_HEIGHT = 800;
 let openForms = 0;
 let stopWatching = null;
 
+// Under this visible height a focused text field gets most of the room: the
+// footer is capped lower so the field stays on screen.
+export const TYPING_MAX_HEIGHT = 340;
+
+const isField = el => !!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !!el.closest && !!el.closest('.walkup-dialog');
+
+// Scrolls the body of the form (never the page behind it) so the field is in view.
+const revealField = (field, center) => {
+  const body = field.closest('.walkup-scroll');
+  if (!body) {
+    if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: center ? 'center' : 'nearest' });
+    return;
+  }
+  const box = body.getBoundingClientRect();
+  const rect = field.getBoundingClientRect();
+  let delta = 0;
+  if (center) delta = (rect.top + rect.bottom) / 2 - (box.top + box.bottom) / 2;
+  else if (rect.bottom > box.bottom) delta = rect.bottom - box.bottom;
+  else if (rect.top < box.top) delta = rect.top - box.top;
+  if (delta !== 0) body.scrollTop += delta;
+};
+
 const watchVisibleHeight = () => {
   const root = document.documentElement;
   const viewport = window.visualViewport;
-  const update = event => {
-    const height = viewport ? viewport.height : window.innerHeight;
+  const currentHeight = () => (viewport ? viewport.height : window.innerHeight);
+  let lastHeight = currentHeight();
+  const setTyping = typing => root.classList.toggle('walkup-typing', typing && currentHeight() < TYPING_MAX_HEIGHT);
+  const update = () => {
     if (viewport) {
       root.style.setProperty('--walkup-viewport-height', `${viewport.height}px`);
       root.style.setProperty('--walkup-viewport-top', `${viewport.offsetTop}px`);
     }
-    root.classList.toggle('walkup-compact', height <= COMPACT_MAX_HEIGHT);
-    // When the keyboard opens or closes, keep the field being typed in centered.
+    root.classList.toggle('walkup-compact', currentHeight() <= COMPACT_MAX_HEIGHT);
+    setTyping(isField(document.activeElement));
+  };
+  // Only a real change in height (the keyboard opening or closing) moves the
+  // field. Panning the visual viewport does not, or it would fight the person.
+  const onResize = () => {
+    update();
+    const height = currentHeight();
+    if (Math.abs(height - lastHeight) <= 1) return;
+    lastHeight = height;
     const active = document.activeElement;
-    if (event && active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) && active.closest('.walkup-dialog')
-      && typeof active.scrollIntoView === 'function') {
-      active.scrollIntoView({ block: 'center' });
-    }
+    if (isField(active)) revealField(active, true);
   };
-  // A focused field is scrolled into view inside the body, above the keyboard.
   const onFocus = event => {
-    const target = event.target;
-    if (!target || !target.closest || !target.closest('.walkup-dialog')) return;
-    if (!/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'nearest' });
+    if (!isField(event.target)) return;
+    setTyping(true);
+    revealField(event.target, false);
   };
+  const onBlur = event => setTyping(isField(event.relatedTarget));
   update();
   const source = viewport || window;
-  source.addEventListener('resize', update);
+  source.addEventListener('resize', onResize);
   if (viewport) viewport.addEventListener('scroll', update);
   document.addEventListener('focusin', onFocus);
+  document.addEventListener('focusout', onBlur);
   return () => {
-    source.removeEventListener('resize', update);
+    source.removeEventListener('resize', onResize);
     if (viewport) viewport.removeEventListener('scroll', update);
     document.removeEventListener('focusin', onFocus);
+    document.removeEventListener('focusout', onBlur);
     root.style.removeProperty('--walkup-viewport-height');
     root.style.removeProperty('--walkup-viewport-top');
     root.classList.remove('walkup-compact');
+    root.classList.remove('walkup-typing');
   };
 };
 
 // Keep the dialog within the part of the screen above the device keyboard.
 export const useVisualViewport = isOpen => {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isOpen) return undefined;
     if (openForms === 0) stopWatching = watchVisibleHeight();
     openForms += 1;
@@ -183,6 +214,9 @@ export const WalkUpLayoutStyles = () => (
     '.walkup-footer': {
       maxHeight: 'calc(var(--walkup-viewport-height, var(--walkup-fallback-height, 100vh)) * 0.85)',
       overflowY: 'auto',
+    },
+    '.walkup-typing .walkup-footer': {
+      maxHeight: 'calc(var(--walkup-viewport-height, var(--walkup-fallback-height, 100vh)) * 0.45)',
     },
     '.walkup-compact .walkup-close': { minHeight: '56px !important', minWidth: '56px !important' },
     '.walkup-compact .walkup-footer': { paddingTop: '4px', paddingBottom: '8px' },
