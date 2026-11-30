@@ -9,7 +9,7 @@ import useTranslation from '../../models/useTranslation';
 import { useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import rides, { GATE_REFUSAL_CODES } from '../../services/transport/rides';
-import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
+import { getCurrentKioskConfig, getKioskOrganizationId } from '../../models/kiosk-definitions';
 import { TABLET_SCREEN_HEIGHT, isTabletKiosk, kioskHasOwnKeyboard } from '../../models/kiosk-layout';
 import { checkServiceAvailability } from '../../hooks/useServiceAvailability';
 import config from '../../config';
@@ -199,7 +199,7 @@ const ShuttleSummonModal = observer(({
         return;
       }
 
-      const organizationId = '3738f2ea-ddc0-4d86-9a8a-4f2ed531a486',
+      const organizationId = getKioskOrganizationId(),
         driverId = null,
         datetime = Date.now(),
         passengers = 1;
