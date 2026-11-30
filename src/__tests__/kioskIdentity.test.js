@@ -109,7 +109,7 @@ describe('kiosk identity', () => {
 
   test('a failed read at start is flagged and is not the same as no identity', async () => {
     await saveKioskIdentity(identity);
-    await forgetKioskIdentityState();
+    await forgetKioskIdentityState({ reload: true });
     failReads = true;
     await initKioskIdentityState();
     expect(getKioskIdentityState()).toMatchObject({ readFailed: true, identity: null });

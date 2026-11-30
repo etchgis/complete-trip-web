@@ -54,6 +54,9 @@ let onStart;
 let onChoosePin;
 
 const makeStore = (language = 'en') => {
+  // The UI store restores its saved settings after it is made, so the language
+  // is saved first or the restore would put the old one back.
+  localStorage.setItem('UIStore', JSON.stringify({ ux: 'kiosk', ui: { language } }));
   const uiStore = new UIStore({});
   uiStore.ux = 'kiosk';
   uiStore.ui = { ...uiStore.ui, language };
@@ -67,7 +70,11 @@ const screenElement = (isOpen = true) => (
     </StoreProvider>
   </ChakraProvider>
 );
-const renderScreen = () => render(screenElement());
+const renderScreen = () => {
+  // One UI store per test: a second one would restore the saved language over the first.
+  store = store || makeStore();
+  return render(screenElement());
+};
 
 const typeCode = (value) =>
   fireEvent.change(screen.getByRole('textbox'), { target: { value } });
@@ -80,7 +87,7 @@ beforeEach(async () => {
   redeem.mockReset();
   loadPair.mockReset();
   loadPair.mockResolvedValue({ publicKey: { fake: 'public' }, privateKey: { fake: 'private' } });
-  store = makeStore();
+  store = undefined;
   onClose = vi.fn();
   onStart = vi.fn();
   onChoosePin = vi.fn();
@@ -412,7 +419,7 @@ describe('closing, storage and limits', () => {
   });
 
   test('a failed read at start does not look like a kiosk that needs setup', async () => {
-    await forgetKioskIdentityState();
+    await forgetKioskIdentityState({ reload: true });
     const get = records.has;
     records.has = () => { throw new Error('blocked'); };
     await initKioskIdentityState();

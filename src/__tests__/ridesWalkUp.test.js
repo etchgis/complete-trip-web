@@ -126,6 +126,7 @@ describe('rides.lookupWalkUp', () => {
     }));
     vi.stubGlobal('fetch', fetchSpy);
     const lookup = rides.lookupWalkUp({ idempotencyKey: 'key-1', signal: controller.signal });
+    await new Promise(resolve => setTimeout(resolve, 0));
     expect(fetchSpy.mock.calls[0][1].signal).toBe(controller.signal);
     controller.abort();
     await expect(lookup).rejects.toMatchObject({ retryable: true });

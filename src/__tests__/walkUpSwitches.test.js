@@ -10,14 +10,14 @@ import {
   demoPinRequest,
 } from '../services/transport/demoRides';
 
-const tops = kioskDefinitions.topsjefferson;
+const walkUpKiosk = kioskDefinitions.topsjefferson;
 const off = { enabledInBuild: false, demo: false, credential: null };
 
 describe('isWalkUpAvailable', () => {
   test('with every switch off no kiosk offers the choice', () => {
-    expect(isWalkUpAvailable(tops, off)).toBe(false);
+    expect(isWalkUpAvailable(walkUpKiosk, off)).toBe(false);
     expect(isWalkUpAvailable(kioskDefinitions.summerbest, off)).toBe(false);
-    expect(isWalkUpAvailable(tops)).toBe(false);
+    expect(isWalkUpAvailable(walkUpKiosk)).toBe(false);
   });
 
   test('only the Tops site has the site switch', () => {
@@ -26,11 +26,11 @@ describe('isWalkUpAvailable', () => {
     expect(kioskDefinitions.summerbest.walkUpBooking).toBeUndefined();
   });
 
-  test('the build, the site and a credential are all needed', () => {
-    const on = { enabledInBuild: true, demo: false, credential: 'device-credential' };
-    expect(isWalkUpAvailable(tops, on)).toBe(true);
-    expect(isWalkUpAvailable(tops, { ...on, enabledInBuild: false })).toBe(false);
-    expect(isWalkUpAvailable(tops, { ...on, credential: null })).toBe(false);
+  test('the build, the site and a kiosk identity are all needed, and the browser credential is not enough', () => {
+    const on = { enabledInBuild: true, demo: false, identity: true };
+    expect(isWalkUpAvailable(walkUpKiosk, on)).toBe(true);
+    expect(isWalkUpAvailable(walkUpKiosk, { ...on, enabledInBuild: false })).toBe(false);
+    expect(isWalkUpAvailable(walkUpKiosk, { ...on, identity: false, credential: 'device-credential' })).toBe(false);
     expect(isWalkUpAvailable(kioskDefinitions.summerbest, on)).toBe(false);
   });
 
@@ -45,7 +45,7 @@ describe('isWalkUpAvailable', () => {
     try {
       vi.stubEnv('VITE_KIOSK_ALLOW_ORG_OVERRIDE', 'true');
       expect(getKioskDeviceCredential()).toBeNull();
-      expect(isWalkUpAvailable(tops, { enabledInBuild: true, demo: false })).toBe(false);
+      expect(isWalkUpAvailable(walkUpKiosk, { enabledInBuild: true, demo: false })).toBe(false);
     } finally {
       vi.unstubAllEnvs();
       getItem.mockRestore();

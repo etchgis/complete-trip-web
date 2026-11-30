@@ -73,9 +73,12 @@ export const endSetupAgain = () => {
   if (state.settingUpAgain) setState({ settingUpAgain: false });
 };
 
-/** Forget what is held in memory. Stored records are not touched. */
-export const forgetKioskIdentityState = async () =>
-  setState({ loaded: true, identity: null, removed: false, settingUpAgain: false, readFailed: false });
+/**
+ * Forget what is held in memory (for tests). Stored records are not touched.
+ * With reload, the next init reads the stored identity again.
+ */
+export const forgetKioskIdentityState = async ({ reload = false } = {}) =>
+  setState({ loaded: !reload, identity: null, removed: false, settingUpAgain: false, readFailed: false });
 
 /** A random id made once for this browser and kept with the identity. */
 export const getOrCreateInstallId = async () => {
