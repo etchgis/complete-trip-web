@@ -11,16 +11,22 @@ import {
   saveKioskIdentity,
   subscribeKioskIdentity,
 } from '../../services/device/kiosk-identity';
-import { forgetHeldKioskToken } from '../../services/device/kiosk-token';
+import { forgetHeldKioskToken, warmKioskToken } from '../../services/device/kiosk-token';
 import { cleanViewport, filterCodeInput, redeemKioskCode } from '../../services/device/kiosk-setup';
 
 // After a network failure the same request is sent again this often.
 export const SETUP_RETRY_MS = 10000;
 
 /** The shared identity state, as a React value. Loads it once on first use. */
-export const useKioskIdentity = () => {
-  useEffect(() => { initKioskIdentityState(); }, []);
-  return useSyncExternalStore(subscribeKioskIdentity, getKioskIdentityState);
+const ignoreChanges = () => () => {};
+
+/**
+ * With enabled false nothing is read from storage and nothing is subscribed,
+ * so pages that never book by name and phone do not touch the browser database.
+ */
+export const useKioskIdentity = (enabled = true) => {
+  useEffect(() => { if (enabled) initKioskIdentityState(); }, [enabled]);
+  return useSyncExternalStore(enabled ? subscribeKioskIdentity : ignoreChanges, getKioskIdentityState);
 };
 
 /**
@@ -88,6 +94,7 @@ export const useKioskSetup = () => {
         return;
       }
       forgetHeldKioskToken();
+      warmKioskToken();
       requestPersistentStorage();
       setWorking(false);
       setCodeValue('');

@@ -65,6 +65,11 @@ export const initKioskIdentityState = async () => {
 /** The sign-in service said this kiosk is gone. Nothing is deleted here. */
 export const markKioskRemoved = () => setState({ removed: true });
 
+/** The sign-in service gave this kiosk a token again, so it is not removed. */
+export const clearKioskRemoved = () => {
+  if (state.removed) setState({ removed: false });
+};
+
 /** Show the code screen again. The old records stay until a new setup is saved. */
 export const beginSetupAgain = () => setState({ settingUpAgain: true });
 

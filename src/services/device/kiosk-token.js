@@ -1,7 +1,7 @@
 import config from '../../config';
 import { signKioskNonce } from './kiosk-crypto';
 import { loadKioskKeyPair } from './kiosk-key-storage';
-import { getKioskIdentityState, initKioskIdentityState, markKioskRemoved } from './kiosk-identity';
+import { clearKioskRemoved, getKioskIdentityState, initKioskIdentityState, markKioskRemoved } from './kiosk-identity';
 
 // A token is refreshed when less than this is left.
 const REFRESH_BEFORE_MS = 2 * 60 * 1000;
@@ -122,7 +122,8 @@ export const kioskTokenRefreshDone = () => inFlight || Promise.resolve();
 
 const startRefresh = (identity) => {
   if (!inFlight) {
-    inFlight = refresh(identity).finally(() => { inFlight = null; });
+    const run = refresh(identity).finally(() => { if (inFlight === run) inFlight = null; });
+    inFlight = run;
   }
   return inFlight;
 };
@@ -141,4 +142,39 @@ export const getKioskToken = async () => {
     return held.token;
   }
   return startRefresh(identity);
+};
+
+/**
+ * Gets a token in the background so the first booking finds one ready. It never
+ * throws and never shows anything.
+ */
+export const warmKioskToken = async () => {
+  try {
+    await getKioskToken();
+  } catch (e) {
+    // The next booking asks again.
+  }
+};
+
+/**
+ * A removed answer can be wrong (for example two quick misses during a service
+ * restart). This makes one token try for a kiosk that shows as removed and
+ * clears the removed state when it works. It answers true when it cleared.
+ */
+export const recheckRemovedKiosk = async () => {
+  const { identity, removed } = getKioskIdentityState();
+  if (!identity || !removed) return false;
+  let result = null;
+  try {
+    result = await fetchToken(identity);
+  } catch (e) {
+    result = null;
+  }
+  if (getKioskIdentityState().identity?.deviceId !== identity.deviceId) return false;
+  if (!result || result === 'removed') return false;
+  held = result;
+  failures = 0;
+  nextTryAt = 0;
+  clearKioskRemoved();
+  return true;
 };

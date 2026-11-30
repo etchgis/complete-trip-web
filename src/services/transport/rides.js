@@ -14,8 +14,18 @@ const messageOf = json => json?.error?.message ?? json?.message;
 
 // The walk-up calls use the short-lived token that the kiosk's own key earns.
 // A test build may set a credential in browser storage instead.
+// How long a booking waits for a token. It is shorter than the booking screen's
+// own wait, so no ride request goes out after the rider was told it failed.
+export const TOKEN_WAIT_MS = 8000;
+
+const tokenWithin = (ms) => {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), ms); });
+  return Promise.race([getKioskToken(), late]).finally(() => clearTimeout(timer));
+};
+
 const walkUpCredential = async () => {
-  const credential = getKioskDeviceCredential() || (await getKioskToken());
+  const credential = getKioskDeviceCredential() || (await tokenWithin(TOKEN_WAIT_MS));
   if (credential) return credential;
   // A kiosk that is set up but has no token yet (the network is down) has not
   // been refused. Nothing was sent, so the caller may try again.

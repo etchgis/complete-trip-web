@@ -14,7 +14,8 @@ import { useEffect, useState } from 'react';
 import useIntervalHook from '../../hooks/useIntervalHook';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import { isTabletKiosk } from '../../models/kiosk-layout';
-import { isWalkUpAvailable, summonDestination } from '../../models/kiosk-walkup';
+import { isWalkUpAvailable, kioskOffersNamePhone, summonDestination, walkUpEnabledInBuild } from '../../models/kiosk-walkup';
+import { recheckRemovedKiosk, warmKioskToken } from '../../services/device/kiosk-token';
 
 export const VerticalTripPlan = observer(
   ({
@@ -40,7 +41,14 @@ export const VerticalTripPlan = observer(
     const [showWalkUp, setShowWalkUp] = useState(false);
     const [showSetup, setShowSetup] = useState(false);
     // Loads the stored kiosk identity at page start and re-renders when it changes.
-    useKioskIdentity();
+    // Only a kiosk page that can book by name and phone does this, so every other
+    // page leaves the browser database alone.
+    const identityNeeded = ux === 'kiosk' && walkUpEnabledInBuild && kioskOffersNamePhone(getCurrentKioskConfig());
+    const identityState = useKioskIdentity(identityNeeded);
+    const tokenWanted = identityNeeded && identityState.loaded && Boolean(identityState.identity) && !identityState.removed;
+    const tokenDeviceId = identityState.identity?.deviceId;
+    // Gets the sign-in token now, so the first booking does not wait for it.
+    useEffect(() => { if (tokenWanted) warmKioskToken(); }, [tokenWanted, tokenDeviceId]);
     const [successLines, setSuccessLines] = useState([]);
     const [timerStarted, setTimerStarted] = useState(false);
     const [secondsLeft, setSecondsLeft] = useState(20);
@@ -66,6 +74,9 @@ export const VerticalTripPlan = observer(
       if (destination === 'walkup') {
         setShowWalkUp(true);
       } else if (destination === 'setup') {
+        // A kiosk shown as removed asks the sign-in service once more, in case
+        // the first answer was wrong. If it works, the screen changes to ready.
+        if (identityState.removed) recheckRemovedKiosk();
         setShowSetup(true);
       } else {
         setShowSummon(true);
@@ -120,7 +131,7 @@ export const VerticalTripPlan = observer(
           extraLines={successLines}
         />
 
-        {ux === 'kiosk' && isWalkUpAvailable(getCurrentKioskConfig()) &&
+        {ux === 'kiosk' && (isWalkUpAvailable(getCurrentKioskConfig()) || showWalkUp) &&
           <WalkUpBookingModal
             isOpen={showWalkUp}
             onClose={() => setShowWalkUp(false)}

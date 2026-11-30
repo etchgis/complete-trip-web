@@ -12,6 +12,7 @@ import { DEMO_TIMEOUT_MS } from '../../services/transport/demoRides';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import { TABLET_SCREEN_HEIGHT, isTabletKiosk, kioskHasOwnKeyboard } from '../../models/kiosk-layout';
 import { isWalkUpDemoActive } from '../../models/kiosk-walkup';
+import { getKioskPickupLine } from '../../services/device/kiosk-setup';
 import { checkServiceAvailability } from '../../hooks/useServiceAvailability';
 import config from '../../config';
 import DemoBanner, { DEMO_BANNER_HEIGHT } from './DemoBanner';
@@ -906,7 +907,7 @@ const WalkUpBookingModal = observer(({
   const kioskConfig = getCurrentKioskConfig();
   const helpPhone = config.CALL_CENTER_PHONE;
   const destination = trip?.request?.destination;
-  const placeText = [kioskConfig?.displayName, kioskConfig?.pickupDescription].filter(Boolean).join(', ');
+  const placeText = [kioskConfig?.displayName, getKioskPickupLine(kioskConfig)].filter(Boolean).join(', ');
 
   const sz = getSizes();
   const bannerHeight = isWalkUpDemoActive() ? DEMO_BANNER_HEIGHT : 0;

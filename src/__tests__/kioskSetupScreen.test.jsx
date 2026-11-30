@@ -33,6 +33,12 @@ vi.mock('../services/device/kiosk-setup', async (importOriginal) => ({
   redeemKioskCode: (...a) => redeem(...a),
 }));
 
+const warm = vi.fn();
+vi.mock('../services/device/kiosk-token', async (importOriginal) => ({
+  ...(await importOriginal()),
+  warmKioskToken: (...a) => warm(...a),
+}));
+
 import KioskSetupScreen from '../components/VerticalTripPlan/KioskSetupScreen';
 import { SETUP_RETRY_MS } from '../components/VerticalTripPlan/useKioskSetup';
 import {
@@ -166,6 +172,17 @@ describe('setting up', () => {
     expect(screen.getByRole('heading', { name: 'This kiosk is ready' })).toBeTruthy();
     expect(screen.getByText('Kiosk: Clinic lobby')).toBeTruthy();
     expect(getKioskIdentityState().identity).toEqual({ ...identity, installId: sent.installId });
+  });
+
+  test('a new setup starts fetching a kiosk token right away', async () => {
+    redeem.mockResolvedValue(success);
+    warm.mockClear();
+    renderScreen();
+    await settle();
+    typeCode('abcdefgh');
+    click('Set up');
+    await settle();
+    expect(warm).toHaveBeenCalledTimes(1);
   });
 
   test('ready shows the pickup line from the kiosk definition and Start opens the booking choice', async () => {

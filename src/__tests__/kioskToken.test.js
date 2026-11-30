@@ -16,8 +16,8 @@ vi.mock('../services/device/kiosk-key-storage', () => ({
 }));
 
 import { generateKioskKeyPair } from '../services/device/kiosk-crypto';
-import { forgetKioskIdentityState, getKioskIdentityState, saveKioskIdentity } from '../services/device/kiosk-identity';
-import { forgetHeldKioskToken, getKioskToken, kioskTokenRefreshDone, waitAfterFailures } from '../services/device/kiosk-token';
+import { forgetKioskIdentityState, getKioskIdentityState, markKioskRemoved, saveKioskIdentity } from '../services/device/kiosk-identity';
+import { forgetHeldKioskToken, getKioskToken, kioskTokenRefreshDone, waitAfterFailures, warmKioskToken, recheckRemovedKiosk } from '../services/device/kiosk-token';
 
 const identity = { deviceId: 'dev-1', organizationId: 'o1', locationId: 's1', label: 'Clinic lobby', installId: 'i1' };
 const NOW = Date.parse('2026-12-01T12:00:00Z');
@@ -253,5 +253,54 @@ describe('getKioskToken', () => {
     answer(json(403, { code: 'DEVICE_REVOKED' }));
     await kioskTokenRefreshDone();
     expect(getKioskIdentityState()).toMatchObject({ removed: false });
+  });
+});
+
+describe('warmKioskToken', () => {
+  test('fetches a token in the background so the next call needs no sign-in', async () => {
+    script.push(challengeOk(), tokenOk('tok-warm'));
+    await warmKioskToken();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(await getKioskToken()).toBe('tok-warm');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('never throws, even when the sign-in service is down', async () => {
+    await expect(warmKioskToken()).resolves.toBeUndefined();
+  });
+
+  test('does nothing without an identity', async () => {
+    await forgetKioskIdentityState();
+    await warmKioskToken();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('recheckRemovedKiosk', () => {
+  test('clears removed when the sign-in service now gives a token', async () => {
+    markKioskRemoved();
+    script.push(challengeOk(), tokenOk('tok-back'));
+    expect(await recheckRemovedKiosk()).toBe(true);
+    expect(getKioskIdentityState().removed).toBe(false);
+    expect(await getKioskToken()).toBe('tok-back');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('stays removed when the service still says the device was revoked', async () => {
+    markKioskRemoved();
+    script.push(json(403, { code: 'DEVICE_REVOKED' }));
+    expect(await recheckRemovedKiosk()).toBe(false);
+    expect(getKioskIdentityState().removed).toBe(true);
+  });
+
+  test('stays removed when the service cannot be reached', async () => {
+    markKioskRemoved();
+    expect(await recheckRemovedKiosk()).toBe(false);
+    expect(getKioskIdentityState().removed).toBe(true);
+  });
+
+  test('does nothing for a kiosk that is not removed', async () => {
+    expect(await recheckRemovedKiosk()).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
