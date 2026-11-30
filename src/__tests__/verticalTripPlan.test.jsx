@@ -10,6 +10,7 @@ vi.mock('../components/VerticalTripPlan/TripPlanSchedule', () => ({ TripPlanSche
 
 afterEach(() => {
   cleanup();
+  delete globalThis.indexedDB;
   vi.unstubAllEnvs();
   vi.resetModules();
   window.history.replaceState({}, '', '/');
@@ -86,4 +87,82 @@ test('a kiosk with a stored identity opens the booking choice, loaded at page st
   fireEvent.click(screen.getByRole('button', { name: 'Summon Shuttle' }));
   expect(screen.getByRole('button', { name: /Use my name and phone number/ })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: 'Set up this kiosk' })).toBeNull();
+});
+
+test('the booking modal stays open when the kiosk is found removed in the background', async () => {
+  await mountKiosk({ deviceId: 'd1', organizationId: 'o1', locationId: null, label: 'Clinic lobby kiosk', installId: 'i1' });
+  fireEvent.click(screen.getByRole('button', { name: 'Summon Shuttle' }));
+  expect(screen.getByRole('button', { name: /Use my name and phone number/ })).toBeTruthy();
+  const { markKioskRemoved } = await import('../services/device/kiosk-identity');
+  await act(async () => { markKioskRemoved(); });
+  expect(screen.getByRole('button', { name: /Use my name and phone number/ })).toBeTruthy();
+});
+
+const mountWithIndexedDbSpy = async (url, { ux = 'kiosk', walkup = 'true' } = {}) => {
+  vi.doUnmock('../services/device/kiosk-key-storage');
+  const open = vi.fn(() => { throw new Error('should not be opened'); });
+  globalThis.indexedDB = { open };
+  vi.stubEnv('VITE_KIOSK_WALKUP', walkup);
+  vi.stubEnv('VITE_KIOSK_WALKUP_DEMO', 'false');
+  window.history.replaceState({}, '', url);
+  const { VerticalTripPlan } = await import('../components/VerticalTripPlan/VerticalTripPlan');
+  const { default: Ui } = await import('../context/UIStore');
+  const { StoreProvider: Provider } = await import('../context/RootStore');
+  const uiStore = new Ui({});
+  uiStore.ux = ux;
+  const store = { uiStore, trip: { isShuttle: true }, authentication: { loggedIn: false } };
+  render(
+    <ChakraProvider>
+      <Provider store={store}>
+        <VerticalTripPlan />
+      </Provider>
+    </ChakraProvider>
+  );
+  await act(async () => { await new Promise(r => setTimeout(r, 20)); });
+  return open;
+};
+
+test('a PIN kiosk page never opens the kiosk identity database', async () => {
+  const open = await mountWithIndexedDbSpy('/?mode=kiosk&kiosk=summerbest');
+  expect(open).not.toHaveBeenCalled();
+});
+
+test('a kiosk page with no id never opens the kiosk identity database', async () => {
+  const open = await mountWithIndexedDbSpy('/?mode=kiosk');
+  expect(open).not.toHaveBeenCalled();
+});
+
+test('the web app page never opens the kiosk identity database', async () => {
+  const open = await mountWithIndexedDbSpy('/', { ux: 'web' });
+  expect(open).not.toHaveBeenCalled();
+});
+
+test('the call center page never opens the kiosk identity database', async () => {
+  const open = await mountWithIndexedDbSpy('/', { ux: 'callcenter' });
+  expect(open).not.toHaveBeenCalled();
+});
+
+test('Tops with the build switch off never opens the kiosk identity database', async () => {
+  const open = await mountWithIndexedDbSpy('/?mode=kiosk&kiosk=topsjefferson', { walkup: 'false' });
+  expect(open).not.toHaveBeenCalled();
+});
+
+test('Tops with the build switch on does read the identity at page start', async () => {
+  const open = await mountWithIndexedDbSpy('/?mode=kiosk&kiosk=topsjefferson');
+  expect(open).toHaveBeenCalled();
+});
+
+test('tapping Summon Shuttle on a removed kiosk asks the sign-in service again', async () => {
+  const recheck = vi.fn().mockResolvedValue(true);
+  const actual = await vi.importActual('../services/device/kiosk-token');
+  vi.doMock('../services/device/kiosk-token', () => ({
+    ...actual,
+    recheckRemovedKiosk: recheck,
+  }));
+  await mountKiosk({ deviceId: 'd1', organizationId: 'o1', locationId: null, label: 'Clinic lobby kiosk', installId: 'i1' });
+  const { markKioskRemoved } = await import('../services/device/kiosk-identity');
+  await act(async () => { markKioskRemoved(); });
+  fireEvent.click(screen.getByRole('button', { name: 'Summon Shuttle' }));
+  expect(recheck).toHaveBeenCalledTimes(1);
+  vi.doUnmock('../services/device/kiosk-token');
 });
