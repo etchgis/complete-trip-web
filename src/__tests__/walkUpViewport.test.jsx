@@ -125,6 +125,22 @@ describe('visible height tracking', () => {
     delete Element.prototype.scrollIntoView;
   });
 
+  test('centers the focused field again when the keyboard resizes the screen', () => {
+    const viewport = makeViewport(700);
+    useViewport(viewport);
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    render(<Probe />);
+    const field = screen.getByLabelText('field');
+    field.focus();
+    scrollIntoView.mockClear();
+    viewport.height = 400;
+    act(() => viewport.dispatchEvent(new Event('resize')));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.calls[0][0]).toMatchObject({ block: 'center' });
+    delete Element.prototype.scrollIntoView;
+  });
+
   test('stops watching focus when the form closes', () => {
     useViewport(makeViewport());
     const scrollIntoView = vi.fn();

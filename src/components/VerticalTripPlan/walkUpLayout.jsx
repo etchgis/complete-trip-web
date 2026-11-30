@@ -125,13 +125,19 @@ let stopWatching = null;
 const watchVisibleHeight = () => {
   const root = document.documentElement;
   const viewport = window.visualViewport;
-  const update = () => {
+  const update = event => {
     const height = viewport ? viewport.height : window.innerHeight;
     if (viewport) {
       root.style.setProperty('--walkup-viewport-height', `${viewport.height}px`);
       root.style.setProperty('--walkup-viewport-top', `${viewport.offsetTop}px`);
     }
     root.classList.toggle('walkup-compact', height <= COMPACT_MAX_HEIGHT);
+    // When the keyboard opens or closes, keep the field being typed in centered.
+    const active = document.activeElement;
+    if (event && active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) && active.closest('.walkup-dialog')
+      && typeof active.scrollIntoView === 'function') {
+      active.scrollIntoView({ block: 'center' });
+    }
   };
   // A focused field is scrolled into view inside the body, above the keyboard.
   const onFocus = event => {
@@ -175,7 +181,7 @@ export const WalkUpLayoutStyles = () => (
   <Global styles={{
     ':root': { '--walkup-fallback-height': '100vh', '@supports (height: 100dvh)': { '--walkup-fallback-height': '100dvh' } },
     '.walkup-footer': {
-      maxHeight: 'calc(var(--walkup-viewport-height, var(--walkup-fallback-height, 100vh)) * 0.6)',
+      maxHeight: 'calc(var(--walkup-viewport-height, var(--walkup-fallback-height, 100vh)) * 0.85)',
       overflowY: 'auto',
     },
     '.walkup-compact .walkup-close': { minHeight: '56px !important', minWidth: '56px !important' },
