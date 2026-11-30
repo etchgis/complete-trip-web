@@ -21,6 +21,12 @@ vi.mock('../services/transport/rides', async () => {
   };
 });
 
+const pickupSwap = vi.fn();
+vi.mock('../services/device/kiosk-setup', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, getKioskPickupLine: (...args) => pickupSwap(...args) ?? actual.getKioskPickupLine(...args) };
+});
+
 vi.mock('../hooks/useServiceAvailability', () => ({
   checkServiceAvailability: (...args) => verdict(...args),
 }));
@@ -82,6 +88,7 @@ beforeEach(() => {
   onChoosePin = vi.fn();
   clearPendingBooking();
   requestWalkUp.mockReset();
+  pickupSwap.mockReset();
   lookupWalkUp.mockReset();
   lookupWalkUp.mockResolvedValue({ state: 'in_progress' });
   verdict.mockReset();
@@ -345,6 +352,52 @@ describe('summoning the shuttle', () => {
     expect(screen.getByText('The NFTA Community Shuttle is closed at that time.')).toBeTruthy();
     click('See other ways to go');
     expect(onClose).toHaveBeenCalled();
+  });
+
+  test('a 409 KIOSK_NO_LOCATION answer shows the not-set-up words in English', async () => {
+    requestWalkUp.mockRejectedValue(
+      new RideRequestError('server words', { status: 409, code: 'KIOSK_NO_LOCATION' })
+    );
+    renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    expect(await screen.findByText('This kiosk is not set up for booking yet. Please ask for help.')).toBeTruthy();
+    expect(screen.queryByText('server words')).toBeNull();
+  });
+
+  test('a 409 KIOSK_NO_LOCATION answer shows the not-set-up words in Spanish', async () => {
+    store.uiStore.ui = { ...store.uiStore.ui, language: 'es' };
+    requestWalkUp.mockRejectedValue(
+      new RideRequestError('server words', { status: 409, code: 'KIOSK_NO_LOCATION' })
+    );
+    renderModal();
+    click(/Usar mi nombre/);
+    type('Nombre', 'Ana');
+    type('Apellido', 'Diaz');
+    type('Número de teléfono', '7165550123');
+    click('Siguiente');
+    click('No, gracias');
+    click('Llamar al autobús');
+    expect(await screen.findByText('Este quiosco todavía no está listo para reservar. Pida ayuda.')).toBeTruthy();
+  });
+
+  test('after a KIOSK_NO_LOCATION answer the next try is a fresh booking, as for other refusals', async () => {
+    requestWalkUp.mockRejectedValueOnce(
+      new RideRequestError('x', { status: 409, code: 'KIOSK_NO_LOCATION' })
+    );
+    renderModal();
+    goToCheck();
+    click('Summon Shuttle');
+    await screen.findByText('This kiosk is not set up for booking yet. Please ask for help.');
+    expect(requestWalkUp).toHaveBeenCalledTimes(1);
+    expect(requestWalkUp.mock.calls[0][0].idempotencyKey).toBeTruthy();
+  });
+
+  test('the pickup row on the check screen uses the pickup line swap function', () => {
+    pickupSwap.mockReturnValue('Door 4 by the carts');
+    renderModal();
+    goToCheck();
+    expect(rowText('Pickup: Door 4 by the carts')).toBeTruthy();
   });
 
   test('a uniform 400 shows the could-not-book screen', async () => {
