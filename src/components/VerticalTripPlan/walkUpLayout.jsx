@@ -149,14 +149,21 @@ const watchVisibleHeight = () => {
   const viewport = window.visualViewport;
   const currentHeight = () => (viewport ? viewport.height : window.innerHeight);
   let lastHeight = currentHeight();
-  const setTyping = typing => root.classList.toggle('walkup-typing', typing && currentHeight() < TYPING_MAX_HEIGHT);
+  // The cap is only needed when the buttons would take most of the visible
+  // height (about 70 percent or more); a short footer already leaves room.
+  const setTyping = field => {
+    const footer = field && field.closest('.walkup-dialog').querySelector('.walkup-footer');
+    const height = currentHeight();
+    const needed = !!footer && height < TYPING_MAX_HEIGHT && footer.scrollHeight > height * 0.7;
+    root.classList.toggle('walkup-typing', needed);
+  };
   const update = () => {
     if (viewport) {
       root.style.setProperty('--walkup-viewport-height', `${viewport.height}px`);
       root.style.setProperty('--walkup-viewport-top', `${viewport.offsetTop}px`);
     }
     root.classList.toggle('walkup-compact', currentHeight() <= COMPACT_MAX_HEIGHT);
-    setTyping(isField(document.activeElement));
+    setTyping(isField(document.activeElement) ? document.activeElement : null);
   };
   // Only a real change in height (the keyboard opening or closing) moves the
   // field. Panning the visual viewport does not, or it would fight the person.
@@ -170,10 +177,10 @@ const watchVisibleHeight = () => {
   };
   const onFocus = event => {
     if (!isField(event.target)) return;
-    setTyping(true);
+    setTyping(event.target);
     revealField(event.target, false);
   };
-  const onBlur = event => setTyping(isField(event.relatedTarget));
+  const onBlur = event => setTyping(isField(event.relatedTarget) ? event.relatedTarget : null);
   update();
   const source = viewport || window;
   source.addEventListener('resize', onResize);

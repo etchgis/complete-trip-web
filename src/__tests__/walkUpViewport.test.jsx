@@ -13,11 +13,14 @@ import ShuttleSummonModal from '../components/VerticalTripPlan/ShuttleSummonModa
 const root = document.documentElement;
 const heightVar = () => root.style.getPropertyValue('--walkup-viewport-height');
 
-const Probe = ({ isOpen = true }) => {
+// footerHeight is how tall the footer buttons would be with no cap.
+const Probe = ({ isOpen = true, footerHeight = 260 }) => {
   useVisualViewport(isOpen);
+  const footer = node => node && Object.defineProperty(node, 'scrollHeight', { configurable: true, value: footerHeight });
   return (
     <div className="walkup-dialog">
       <div className="walkup-scroll"><input aria-label="field" /></div>
+      <div className="walkup-footer" ref={footer} />
     </div>
   );
 };
@@ -202,6 +205,13 @@ describe('visible height tracking', () => {
     act(() => viewport.dispatchEvent(new Event('resize')));
     expect(root.classList.contains('walkup-typing')).toBe(true);
     screen.getByLabelText('field').blur();
+    expect(root.classList.contains('walkup-typing')).toBe(false);
+  });
+
+  test('a short footer is not capped while typing because the field already fits', () => {
+    useViewport(makeViewport(300));
+    render(<Probe footerHeight={120} />);
+    screen.getByLabelText('field').focus();
     expect(root.classList.contains('walkup-typing')).toBe(false);
   });
 
