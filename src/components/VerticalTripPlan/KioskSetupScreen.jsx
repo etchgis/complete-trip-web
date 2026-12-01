@@ -79,17 +79,19 @@ const KioskSetupDialog = observer(({ onClose, onStart, onChoosePin, headerHeight
     actions = <ActionButton primary onClick={onStart}>{t('walkUp.readyStart')}</ActionButton>;
   } else if (screen === 'removed') {
     title = t('walkUp.removedText');
-    body = helpPhone?.display && (
-      <Text fontSize={sz.body} mb={2}>
-        {t('walkUp.helpPhone')}{' '}
-        <Link href={`tel:${helpPhone.tel}`} aria-label={t('walkUp.helpPhoneLabel', { phone: helpPhone.display })}
-          color="blue.700" fontWeight="bold" textDecoration="underline">
-          {helpPhone.display}
-        </Link>
-      </Text>
-    );
+    body = null;
+    // The help phone sits with the buttons so a short screen never scrolls it out of sight.
     actions = (
       <>
+        {helpPhone?.display && (
+          <Text fontSize={sz.body} mb={2}>
+            {t('walkUp.helpPhone')}{' '}
+            <Link href={`tel:${helpPhone.tel}`} aria-label={t('walkUp.helpPhoneLabel', { phone: helpPhone.display })}
+              color="blue.700" fontWeight="bold" textDecoration="underline">
+              {helpPhone.display}
+            </Link>
+          </Text>
+        )}
         <ActionButton primary onClick={setUpAgain}>{t('walkUp.setupAgain')}</ActionButton>
         <ActionButton onClick={onChoosePin}>{t('walkUp.havePin')}</ActionButton>
       </>

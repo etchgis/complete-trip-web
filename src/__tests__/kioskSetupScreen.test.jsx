@@ -317,6 +317,14 @@ describe('removed', () => {
     expect(screen.getByRole('button', { name: 'Set up again' })).toBeTruthy();
   });
 
+  test('keeps the help phone with the buttons so a short screen never hides it', async () => {
+    await makeRemoved();
+    const { container } = renderScreen();
+    await settle();
+    const footer = container.ownerDocument.querySelector('.walkup-footer');
+    expect(footer.contains(screen.getByRole('link'))).toBe(true);
+  });
+
   test('in Spanish', async () => {
     store = makeStore('es');
     await makeRemoved();
