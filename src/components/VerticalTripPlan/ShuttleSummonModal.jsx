@@ -1,6 +1,6 @@
 import {
   Box, Button, Center, Flex, FormControl, FormLabel,
-  IconButton, Input, Text, VStack
+  Heading, IconButton, Input, Text, VStack
 } from '@chakra-ui/react';
 import { CloseIcon } from '@chakra-ui/icons';
 import { observer } from 'mobx-react-lite';
@@ -9,10 +9,17 @@ import useTranslation from '../../models/useTranslation';
 import { useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import rides, { GATE_REFUSAL_CODES } from '../../services/transport/rides';
-import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
+import { getCurrentKioskConfig, getKioskOrganizationId } from '../../models/kiosk-definitions';
 import { TABLET_SCREEN_HEIGHT, isTabletKiosk, kioskHasOwnKeyboard } from '../../models/kiosk-layout';
 import { checkServiceAvailability } from '../../hooks/useServiceAvailability';
 import config from '../../config';
+import { isWalkUpDemoActive } from '../../models/kiosk-walkup';
+import { DEMO_TIMEOUT_MS } from '../../services/transport/demoRides';
+import DemoBanner, { DEMO_BANNER_HEIGHT } from './DemoBanner';
+import { BigKeyboardStyles, bigFormProps, getSizes, useVisualViewport, WalkUpLayoutStyles } from './walkUpLayout';
+
+// Large touch targets, used when the form is opened from the name and phone choice.
+const bigButton = { minH: isTabletKiosk ? '56px' : '64px', fontSize: '20px' };
 
 // How long the kiosk waits for the ride request before it stops waiting. The
 // request checks the rider's PIN, may book through the organization's booking
@@ -64,9 +71,12 @@ const ShuttleSummonModal = observer(({
   setError,
   // How long to wait for the ride request. A caller only sets this to make a
   // slow booking happen on demand.
-  requestTimeoutMs = RIDE_REQUEST_TIMEOUT_MS
+  requestTimeoutMs = isWalkUpDemoActive() ? DEMO_TIMEOUT_MS : RIDE_REQUEST_TIMEOUT_MS,
+  // Optional. When given, a Back button returns to the screen that opened this form.
+  onBack
 }) => {
-  const { ux, activeInput, setKeyboardActiveInput, setKeyboardInputValue, getKeyboardInputValue, onScreenKeyboardInput, setKeyboardType } = useStore().uiStore;
+  useVisualViewport(isOpen);
+  const { ux, ui, activeInput, setKeyboardActiveInput, setKeyboardInputValue, getKeyboardInputValue, onScreenKeyboardInput, setKeyboardType } = useStore().uiStore;
   const { trip } = useStore();
   const { t } = useTranslation();
   
@@ -191,7 +201,7 @@ const ShuttleSummonModal = observer(({
         return;
       }
 
-      const organizationId = '3738f2ea-ddc0-4d86-9a8a-4f2ed531a486',
+      const organizationId = getKioskOrganizationId(),
         driverId = null,
         datetime = Date.now(),
         passengers = 1;
@@ -349,6 +359,11 @@ const ShuttleSummonModal = observer(({
         }
 
         // Add the close button to focusable elements
+        const backButton = document.querySelector('[data-test-id="summon-back-button"]');
+        if (backButton) {
+          focusableElements.push(backButton);
+        }
+
         const closeButton = document.querySelector('[data-test-id="shuttle-modal-close"]');
         if (closeButton) {
           focusableElements.push(closeButton);
@@ -430,12 +445,24 @@ const ShuttleSummonModal = observer(({
       }
     : {};
 
+  // When this form is reached from the name and phone choice (it has a Back
+  // button), the shared tablet and the large shared screen get the same larger
+  // layout as the other walk-up screens.
+  const sz = getSizes();
+  const big = Boolean(onBack) && sz.big;
+  const bigKeyboard = big && !kioskHasOwnKeyboard;
+  const bigInput = big ? { size: 'lg', h: sz.inputH, fontSize: sz.input } : {};
+  const bigProps = big ? bigFormProps(isWalkUpDemoActive() ? DEMO_BANNER_HEIGHT : 0, bigKeyboard) : {};
+
   return (
+    <>
+    <WalkUpLayoutStyles />
+    <DemoBanner />
+    {bigKeyboard && <BigKeyboardStyles />}
     <Flex
       background={'white'}
       position={'absolute'}
       zIndex={3}
-      top={`${kioskBottomHeight + headerHeight + 20}px`}
       left="50%"
       transform="translate(-50%, -50%)"
       h="500px"
@@ -443,25 +470,44 @@ const ShuttleSummonModal = observer(({
       paddingX={'40px'}
       paddingTop={'110px'}
       paddingBottom={'60px'}
-      alignItems={'center'}
-      justifyContent={'center'}
       borderRadius={'md'}
       boxShadow={'md'}
       {...tabletFormProps}
+      {...bigProps}
+      className="walkup-dialog"
+      flexDirection="column"
+      alignItems="stretch"
+      justifyContent="flex-start"
+      overflow="hidden"
+      padding="0"
+      height={isTabletKiosk ? 'var(--walkup-viewport-height, var(--walkup-fallback-height, 100vh))' : (bigProps.h || tabletFormProps.h || '500px')}
+      top={isTabletKiosk ? 'var(--walkup-viewport-top, 0px)' : (bigProps.top || tabletFormProps.top || `${kioskBottomHeight + headerHeight + 20}px`)}
     >
       <IconButton
+        className="walkup-close"
         onClick={onClose}
         aria-label={t('global.close')}
         icon={<CloseIcon />}
         pos={'absolute'}
-        top={4}
+        top={isWalkUpDemoActive() ? `${DEMO_BANNER_HEIGHT + 16}px` : 4}
         right={4}
         variant={'ghost'}
+        minW={big ? sz.close : undefined}
+        minH={big ? sz.close : undefined}
+        fontSize={big ? '28px' : undefined}
         data-test-id="shuttle-modal-close"
       />
-      <Box w={isTabletKiosk ? '100%' : undefined} maxW={isTabletKiosk ? '500px' : undefined} m={isTabletKiosk ? 'auto' : undefined}>
+      <Box className="walkup-scroll" flex="1 1 auto" minH="0" overflowY="auto" w="100%">
+      <Box
+        w={isTabletKiosk || big ? '100%' : undefined}
+        maxW={big ? sz.maxW : isTabletKiosk ? '500px' : undefined}
+        m={big ? '0 auto' : isTabletKiosk ? 'auto' : undefined}
+        mt={big ? 14 : 12}
+        px={6}
+      >
         <Text
-          style={isTabletKiosk ? { textAlign: 'center', color: 'red', marginBottom: '8px' } : {
+          role="alert"
+          style={isTabletKiosk || big ? { textAlign: 'center', color: 'red', marginBottom: '8px', fontSize: big ? sz.error : undefined } : {
             position: 'absolute',
             top: '40px',
             left: '70px',
@@ -470,18 +516,20 @@ const ShuttleSummonModal = observer(({
             color: 'red',
           }}
         >{error}</Text>
-        <VStack>
+        <VStack spacing={big ? 6 : undefined}>
+          <Heading as="h2" size={onBack ? 'lg' : 'md'} fontSize={big ? sz.heading : undefined} tabIndex={-1} sx={{ '&:focus, &:focus-visible': { outline: 'none !important', boxShadow: 'none !important' } }}>{t('walkUp.pinTitle')}</Heading>
           <Text
-            fontSize={'xl'}
+            fontSize={big ? sz.body : 'xl'}
             mb={'10px'}
           >{t('tripWizard.popUpTitle')}</Text>
 
-          <FormControl mb={'20px'}>
-            <FormLabel textAlign={'center'}>{t('tripWizard.popUpPin')}</FormLabel>
+          <FormControl mb={big ? '24px' : '20px'}>
+            <FormLabel textAlign={'center'} fontSize={big ? sz.label : undefined} fontWeight={big ? 'bold' : undefined}>{t('tripWizard.popUpPin')}</FormLabel>
             <Center w={'100%'}>
               <Input
                 type="password"
-                w={'100px'}
+                w={big ? '240px' : '100px'}
+                {...bigInput}
                 letterSpacing={'10px'}
                 name="pin"
                 inputName="pin"
@@ -497,14 +545,16 @@ const ShuttleSummonModal = observer(({
             </Center>
           </FormControl>
 
-          <FormControl mb={'40px'}>
-            <FormLabel textAlign={'center'}>{t('tripWizard.popUpPhone')}</FormLabel>
+          <FormControl mb={big ? '48px' : '40px'}>
+            <FormLabel textAlign={'center'} fontSize={big ? sz.label : undefined} fontWeight={big ? 'bold' : undefined}>{t('tripWizard.popUpPhone')}</FormLabel>
             <Center w={'100%'}>
               <Input
                 type="number"
-                w={'82px'}
+                w={big ? '210px' : '82px'}
+                {...bigInput}
                 letterSpacing={'10px'}
                 name="areaCode"
+                aria-label={t('walkUp.areaCode')}
                 inputName="areaCode"
                 ref={areaCodeRef}
                 onFocus={() => {
@@ -515,12 +565,14 @@ const ShuttleSummonModal = observer(({
                 autoComplete='off'
                 {...phoneFieldProps('areaCode', setAreaCode, 3, 'phone1')}
               />
-              <Text mx={'10px'} fontSize={'28px'}>-</Text>
+              <Text mx={big ? '16px' : '10px'} fontSize={big ? sz.input : '28px'}>-</Text>
               <Input
                 type="number"
-                w={'82px'}
+                w={big ? '210px' : '82px'}
+                {...bigInput}
                 letterSpacing={'10px'}
                 name="phone1"
+                aria-label={t('walkUp.phoneFirst')}
                 inputName="phone1"
                 ref={phone1Ref}
                 onFocus={() => {
@@ -531,12 +583,14 @@ const ShuttleSummonModal = observer(({
                 autoComplete='off'
                 {...phoneFieldProps('phone1', setPhone1, 3, 'phone2')}
               />
-              <Text mx={'10px'} fontSize={'28px'}>-</Text>
+              <Text mx={big ? '16px' : '10px'} fontSize={big ? sz.input : '28px'}>-</Text>
               <Input
                 type="number"
-                w={'100px'}
+                w={big ? '260px' : '100px'}
+                {...bigInput}
                 letterSpacing={'10px'}
                 name="phone2"
+                aria-label={t('walkUp.phoneLast')}
                 inputName="phone2"
                 ref={phone2Ref}
                 onFocus={() => {
@@ -550,10 +604,15 @@ const ShuttleSummonModal = observer(({
             </Center>
           </FormControl>
 
+        </VStack>
+      </Box>
+      </Box>
+      <VStack className="walkup-footer" flex="0 0 auto" w="100%" maxW={big ? sz.maxW : '500px'} mx="auto" px={6} pb={4} pt={2} spacing={2}>
           <Button
             variant={'brand'}
             width={'100%'}
             type='button'
+            {...(big ? { minH: sz.buttonH, fontSize: sz.button } : onBack ? bigButton : {})}
             onClick={handleSummonPress}
             isLoading={summoning}
             data-test-id="summon-shuttle-button"
@@ -564,9 +623,20 @@ const ShuttleSummonModal = observer(({
                 : 'tripWizard.summonShuttle'
             )}
           </Button>
-        </VStack>
-      </Box>
+          {onBack && (
+            <Button
+              width={'100%'}
+              type='button'
+              {...(big ? { minH: sz.buttonH, fontSize: sz.button } : bigButton)}
+              onClick={onBack}
+              data-test-id="summon-back-button"
+            >
+              {t('walkUp.back')}
+            </Button>
+          )}
+      </VStack>
     </Flex>
+    </>
   );
 });
 

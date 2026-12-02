@@ -1,6 +1,8 @@
 import { Box, Button, Flex, Stack, Text, useColorMode, useDisclosure } from '@chakra-ui/react';
 import ShuttleSuccessModal from './ShuttleSuccessModal';
 import ShuttleSummonModal from './ShuttleSummonModal';
+import WalkUpBookingModal, { formatRideTime } from './WalkUpBookingModal';
+import { useKioskIdentity } from './useKioskSetup';
 
 import { TripPlanMap } from './TripPlanMap';
 import { TripPlanSchedule } from './TripPlanSchedule';
@@ -11,6 +13,8 @@ import { useEffect, useState } from 'react';
 import useIntervalHook from '../../hooks/useIntervalHook';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import { isTabletKiosk } from '../../models/kiosk-layout';
+import { isWalkUpAvailable, kioskOffersNamePhone, summonDestination, walkUpEnabledInBuild } from '../../models/kiosk-walkup';
+import { warmKioskToken } from '../../services/device/kiosk-token';
 
 export const VerticalTripPlan = observer(
   ({
@@ -24,7 +28,7 @@ export const VerticalTripPlan = observer(
   }) => {
     const { colorMode } = useColorMode();
     const { trip } = useStore();
-    const { ux, setKeyboardType } = useStore().uiStore;
+    const { ux, setKeyboardType, ui } = useStore().uiStore;
     const { t } = useTranslation();
     const [pin, setPin] = useState('');
     const [areaCode, setAreaCode] = useState('');
@@ -33,6 +37,17 @@ export const VerticalTripPlan = observer(
     const [error, setError] = useState('');
     const [shuttleSuccess, setShuttleSuccess] = useState(false);
     const [showSummon, setShowSummon] = useState(false);
+    const [showWalkUp, setShowWalkUp] = useState(false);
+    // Loads the stored kiosk identity at page start and re-renders when it changes.
+    // Only a kiosk page that can book by name and phone does this, so every other
+    // page leaves the browser database alone.
+    const identityNeeded = ux === 'kiosk' && walkUpEnabledInBuild && kioskOffersNamePhone(getCurrentKioskConfig());
+    const identityState = useKioskIdentity(identityNeeded);
+    const tokenWanted = identityNeeded && identityState.loaded && Boolean(identityState.identity) && !identityState.removed;
+    const tokenDeviceId = identityState.identity?.deviceId;
+    // Gets the sign-in token now, so the first booking does not wait for it.
+    useEffect(() => { if (tokenWanted) warmKioskToken(); }, [tokenWanted, tokenDeviceId]);
+    const [successLines, setSuccessLines] = useState([]);
     const [timerStarted, setTimerStarted] = useState(false);
     const [secondsLeft, setSecondsLeft] = useState(20);
     const [kioskInfo, setKioskInfo] = useState(null);
@@ -51,7 +66,25 @@ export const VerticalTripPlan = observer(
     );
 
     const handleSummonShuttle = () => {
-      setShowSummon(true);
+      // When this kiosk can book by name and phone, the rider first picks how.
+      // Otherwise the PIN form opens directly, as it always has.
+      const destination = summonDestination(getCurrentKioskConfig());
+      if (destination === 'walkup') {
+        setShowWalkUp(true);
+      } else {
+        setShowSummon(true);
+      }
+    }
+
+    const handleWalkUpSuccess = ({ hasEmail, datetime }) => {
+      const time = formatRideTime(datetime, ui?.language);
+      setSuccessLines([
+        ...(time ? [t('walkUp.successTime', { time })] : []),
+        t('walkUp.successName'),
+        ...(hasEmail ? [t('walkUp.successEmail')] : []),
+      ]);
+      setShowWalkUp(false);
+      handleShuttleSummonSuccess();
     }
 
 
@@ -88,7 +121,22 @@ export const VerticalTripPlan = observer(
           kioskInfo={kioskInfo}
           timerStarted={timerStarted}
           secondsLeft={secondsLeft}
+          extraLines={successLines}
         />
+
+        {ux === 'kiosk' && (isWalkUpAvailable(getCurrentKioskConfig()) || showWalkUp) &&
+          <WalkUpBookingModal
+            isOpen={showWalkUp}
+            onClose={() => setShowWalkUp(false)}
+            onSuccess={handleWalkUpSuccess}
+            onChoosePin={() => {
+              setShowWalkUp(false);
+              setShowSummon(true);
+            }}
+            kioskBottomHeight={kioskBottomHeight}
+            headerHeight={headerHeight}
+          />
+        }
 
         {ux === 'kiosk' &&
           <ShuttleSummonModal
@@ -107,6 +155,10 @@ export const VerticalTripPlan = observer(
             setPhone2={setPhone2}
             error={error}
             setError={setError}
+            onBack={isWalkUpAvailable(getCurrentKioskConfig()) ? () => {
+              setShowSummon(false);
+              setShowWalkUp(true);
+            } : undefined}
           />
         }
         <Flex

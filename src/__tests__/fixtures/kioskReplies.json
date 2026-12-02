@@ -1,0 +1,105 @@
+{
+  "_source": "Written by scripts/capture-kiosk-replies.js in the rides repo from the real kiosk handlers. gate409 uses a stand-in gate body that the handler passes through.",
+  "booked200": {
+    "status": 200,
+    "body": {
+      "id": "e12ba50b-3b0f-489e-b644-1d6245739836",
+      "status": "requested",
+      "datetime": 123456,
+      "pickup": {
+        "title": "Tops",
+        "coordinates": [
+          -78,
+          42
+        ]
+      }
+    }
+  },
+  "keyReused422": {
+    "status": 422,
+    "body": {
+      "error": {
+        "code": "KEY_REUSED",
+        "message": "This key was used for a different request."
+      }
+    }
+  },
+  "sameRiderOtherLanguage200": {
+    "status": 200,
+    "body": {
+      "id": "e12ba50b-3b0f-489e-b644-1d6245739836",
+      "status": "requested",
+      "datetime": 123456,
+      "pickup": {
+        "title": "Tops",
+        "coordinates": [
+          -78,
+          42
+        ]
+      }
+    }
+  },
+  "replay200": {
+    "status": 200,
+    "body": {
+      "id": "e12ba50b-3b0f-489e-b644-1d6245739836",
+      "status": "requested",
+      "datetime": 123456,
+      "pickup": {
+        "title": "Tops",
+        "coordinates": [
+          -78,
+          42
+        ]
+      }
+    }
+  },
+  "lookupBooked": {
+    "status": 200,
+    "body": {
+      "state": "booked",
+      "ride": {
+        "id": "e12ba50b-3b0f-489e-b644-1d6245739836",
+        "status": "requested",
+        "datetime": 123456
+      }
+    }
+  },
+  "lookupNotBooked": {
+    "status": 200,
+    "body": {
+      "state": "not_booked"
+    }
+  },
+  "inProgress409": {
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "IN_PROGRESS",
+        "message": "Your shuttle is still being booked. Please try again in a moment."
+      }
+    }
+  },
+  "lookupInProgress": {
+    "status": 200,
+    "body": {
+      "state": "in_progress"
+    }
+  },
+  "error503": {
+    "status": 503,
+    "body": {
+      "error": {
+        "code": 503,
+        "message": "Unable to book right now. Please try again."
+      }
+    }
+  },
+  "gate409": {
+    "status": 409,
+    "body": {
+      "code": "SERVICE_CLOSED",
+      "message": "closed"
+    }
+  }
+}

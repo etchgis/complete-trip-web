@@ -16,6 +16,10 @@ const API = {
       url: 'https://staging.lambda.etch.app/accounts',
       xApiKey: 'EJuLUUwBtd1AMxsEXELgJ9uceOj530yC2OVJnDYS',
     },
+    // The sign-in service. There is no staging copy, so every build uses it.
+    signin: {
+      url: 'https://auth.etch.app',
+    },
     rides: {
       url: 'https://staging.lambda.etch.app/rides',
       xApiKey: 'tyVuJdnuFv9y1pMc8Ir7Q8D1pygvpAFGl4C9jzgc',
@@ -84,6 +88,10 @@ const API = {
       url: 'https://staging.lambda.etch.app/trips',
       xApiKey: 'tqoXE84kKo26JPXoTVVIY8eti9JQmAg13BvpGa5K',
     },
+    // The sign-in service. There is no staging copy, so every build uses it.
+    signin: {
+      url: 'https://auth.etch.app',
+    },
     rides: {
       url: 'https://staging.lambda.etch.app/rides',
       xApiKey: 'tyVuJdnuFv9y1pMc8Ir7Q8D1pygvpAFGl4C9jzgc',
@@ -143,6 +151,10 @@ const API = {
     trips: {
       url: 'https://lambda.etch.app/trips',
       xApiKey: 'yemqqBYsOD1rpDCnQmhusa8CSGEJTaH31mLnC0z4',
+    },
+    // The sign-in service. There is no staging copy, so every build uses it.
+    signin: {
+      url: 'https://auth.etch.app',
     },
     rides: {
       url: 'https://lambda.etch.app/rides',
@@ -498,6 +510,9 @@ const defaults = {
   FEEDBACK,
   HDS_SERVICE_ID,
   UB_SHUTTLE_SERVICE_ID,
+  // The Call Center number shown on the Help page and on the kiosk "could not
+  // book" screen. `tel` is the dialing form, `display` is what people read.
+  CALL_CENTER_PHONE: { display: '716-888-4600', tel: '+17168884600' },
 };
 const config = { ...defaults };
 

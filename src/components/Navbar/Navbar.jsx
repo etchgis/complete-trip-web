@@ -22,12 +22,15 @@ import { useStore } from '../../context/RootStore';
 import useTranslation from '../../models/useTranslation';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import { isTabletKiosk } from '../../models/kiosk-layout';
+import { STAFF_HOLD_STYLE } from '../../hooks/useStaffHold';
 import { useNavigate } from 'react-router-dom';
 
 // import logo from '../../assets/images/logo.png';
 
+// Keeps a long press on the name from selecting it or opening the touch menu.
+
 export const Navbar = observer(
-  ({ isOpen, onToggle, action1, openTripWizard }) => {
+  ({ isOpen, onToggle, action1, openTripWizard, staffHold }) => {
     const { loggedIn, logout, user } = useStore().authentication;
     const { ux, clearKeyboardInputValues, setKeyboardActiveInput } =
       useStore().uiStore;
@@ -104,7 +107,7 @@ export const Navbar = observer(
             </Button>
 
             {/* A tablet has no banner, so the site name goes here instead. */}
-            {isTabletKiosk ? <Text fontWeight="bold">{getCurrentKioskConfig()?.displayName}</Text> : <Box> </Box>}
+            {isTabletKiosk ? <Text fontWeight="bold" sx={staffHold ? STAFF_HOLD_STYLE : undefined} {...staffHold}>{getCurrentKioskConfig()?.displayName}</Text> : <Box> </Box>}
           </>
         )}
 

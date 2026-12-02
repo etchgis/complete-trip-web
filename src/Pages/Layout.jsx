@@ -18,6 +18,10 @@ import { useStore } from '../context/RootStore';
 import useTranslation from '../models/useTranslation';
 import config from '../config';
 import { getCurrentKioskConfig } from '../models/kiosk-definitions';
+import KioskSetupScreen from '../components/VerticalTripPlan/KioskSetupScreen';
+import { useStaffHold } from '../hooks/useStaffHold';
+import { STAFF_HOLD_STYLE } from '../hooks/useStaffHold';
+import { staffEntryAvailable, staffEntryRequested } from '../models/kiosk-walkup';
 import { TABLET_SCREEN_HEIGHT, isTabletKiosk, kioskHasOwnKeyboard } from '../models/kiosk-layout';
 
 // import { useEffect } from 'react';
@@ -117,6 +121,21 @@ const Layout = observer(({ showMap, isHome, children, verify }) => {
 
   const kioskConfig = ux === 'kiosk' ? getCurrentKioskConfig() : null;
 
+  // Staff can open the code box only on a kiosk that books by name and phone.
+  // Everywhere else no handler is attached and the box is never mounted.
+  const staffEntryOn = ux === 'kiosk' && staffEntryAvailable(kioskConfig);
+  const [staffOpen, setStaffOpen] = useState(() => staffEntryOn && staffEntryRequested());
+  const staffHold = useStaffHold(staffEntryOn ? () => setStaffOpen(true) : null);
+  // The address parameter opens the box once, then is removed so a reload,
+  // a browser restart or the back button does not open it for a visitor.
+  useEffect(() => {
+    if (!staffEntryOn || !staffEntryRequested()) return;
+    setStaffOpen(true);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('entry');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [staffEntryOn]);
+
   return (
     <Flex
       direction="column"
@@ -140,6 +159,8 @@ const Layout = observer(({ showMap, isHome, children, verify }) => {
                 fontWeight="bold"
                 mt={4}
                 textAlign="center"
+                sx={staffEntryOn ? STAFF_HOLD_STYLE : undefined}
+                {...staffHold}
               >
                 {kioskConfig.displayName}
               </Text>
@@ -165,6 +186,7 @@ const Layout = observer(({ showMap, isHome, children, verify }) => {
           onClose={onClose}
           action1={ux === 'webapp' ? showLogin : ux === 'callcenter' ? createAccount : null}
           openTripWizard={openTripWizard}
+          staffHold={staffEntryOn ? staffHold : null}
         ></Navbar>
 
         {/* MAIN SHELL */}
@@ -251,6 +273,11 @@ const Layout = observer(({ showMap, isHome, children, verify }) => {
             }
           }}
         ></MFAVerify>
+
+        {/* STAFF CODE BOX */}
+        {staffEntryOn && (
+          <KioskSetupScreen isOpen={staffOpen} onClose={() => setStaffOpen(false)} headerHeight={headerHeight} />
+        )}
 
         {/* LOADER */}
         <Loader isOpen={inTransaction}></Loader>
