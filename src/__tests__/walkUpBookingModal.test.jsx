@@ -354,14 +354,14 @@ describe('summoning the shuttle', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  test('a 409 KIOSK_NO_LOCATION answer shows the not-set-up words in English', async () => {
+  test('a 409 KIOSK_NO_LOCATION answer shows the cannot-book words in English', async () => {
     requestWalkUp.mockRejectedValue(
       new RideRequestError('server words', { status: 409, code: 'KIOSK_NO_LOCATION' })
     );
     renderModal();
     goToCheck();
     click('Summon Shuttle');
-    expect(await screen.findByText('This kiosk is not set up for booking yet. Please ask for help.')).toBeTruthy();
+    expect(await screen.findByText('This kiosk cannot book rides yet. Please ask for help.')).toBeTruthy();
     expect(screen.queryByText('server words')).toBeNull();
   });
 
@@ -388,7 +388,7 @@ describe('summoning the shuttle', () => {
     renderModal();
     goToCheck();
     click('Summon Shuttle');
-    await screen.findByText('This kiosk is not set up for booking yet. Please ask for help.');
+    await screen.findByText('This kiosk cannot book rides yet. Please ask for help.');
     expect(requestWalkUp).toHaveBeenCalledTimes(1);
     expect(requestWalkUp.mock.calls[0][0].idempotencyKey).toBeTruthy();
   });

@@ -2,7 +2,6 @@ import { Box, Button, Flex, Stack, Text, useColorMode, useDisclosure } from '@ch
 import ShuttleSuccessModal from './ShuttleSuccessModal';
 import ShuttleSummonModal from './ShuttleSummonModal';
 import WalkUpBookingModal, { formatRideTime } from './WalkUpBookingModal';
-import KioskSetupScreen from './KioskSetupScreen';
 import { useKioskIdentity } from './useKioskSetup';
 
 import { TripPlanMap } from './TripPlanMap';
@@ -15,7 +14,7 @@ import useIntervalHook from '../../hooks/useIntervalHook';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import { isTabletKiosk } from '../../models/kiosk-layout';
 import { isWalkUpAvailable, kioskOffersNamePhone, summonDestination, walkUpEnabledInBuild } from '../../models/kiosk-walkup';
-import { recheckRemovedKiosk, warmKioskToken } from '../../services/device/kiosk-token';
+import { warmKioskToken } from '../../services/device/kiosk-token';
 
 export const VerticalTripPlan = observer(
   ({
@@ -39,7 +38,6 @@ export const VerticalTripPlan = observer(
     const [shuttleSuccess, setShuttleSuccess] = useState(false);
     const [showSummon, setShowSummon] = useState(false);
     const [showWalkUp, setShowWalkUp] = useState(false);
-    const [showSetup, setShowSetup] = useState(false);
     // Loads the stored kiosk identity at page start and re-renders when it changes.
     // Only a kiosk page that can book by name and phone does this, so every other
     // page leaves the browser database alone.
@@ -73,11 +71,6 @@ export const VerticalTripPlan = observer(
       const destination = summonDestination(getCurrentKioskConfig());
       if (destination === 'walkup') {
         setShowWalkUp(true);
-      } else if (destination === 'setup') {
-        // A kiosk shown as removed asks the sign-in service once more, in case
-        // the first answer was wrong. If it works, the screen changes to ready.
-        if (identityState.removed) recheckRemovedKiosk();
-        setShowSetup(true);
       } else {
         setShowSummon(true);
       }
@@ -141,22 +134,6 @@ export const VerticalTripPlan = observer(
               setShowSummon(true);
             }}
             kioskBottomHeight={kioskBottomHeight}
-            headerHeight={headerHeight}
-          />
-        }
-
-        {ux === 'kiosk' &&
-          <KioskSetupScreen
-            isOpen={showSetup}
-            onClose={() => setShowSetup(false)}
-            onStart={() => {
-              setShowSetup(false);
-              setShowWalkUp(true);
-            }}
-            onChoosePin={() => {
-              setShowSetup(false);
-              setShowSummon(true);
-            }}
             headerHeight={headerHeight}
           />
         }

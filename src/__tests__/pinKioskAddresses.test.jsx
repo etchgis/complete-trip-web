@@ -65,8 +65,7 @@ const tapSummon = async (url, { walkup, storedIdentity }) => {
   await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
   const html = view.container.ownerDocument.body.innerHTML;
   const seen = {
-    setupHeading: screen.queryByRole('heading', { name: 'Set up this kiosk' }) !== null,
-    setupCode: screen.queryByLabelText('Setup code') !== null,
+    codeBox: screen.queryByLabelText('Code') !== null,
     nameAndPhone: screen.queryByRole('button', { name: /Use my name and phone number/ }) !== null,
     havePin: screen.queryByRole('button', { name: 'I have a PIN' }) !== null,
   };
@@ -78,7 +77,7 @@ const tapSummon = async (url, { walkup, storedIdentity }) => {
 describe.each(ADDRESSES)('PIN kiosk address %s with the walk-up build switch on', (url) => {
   test('opens the PIN form, never the setup screen or the name and phone choice', async () => {
     const { html, open, seen } = await tapSummon(url, { walkup: 'true' });
-    expect(seen).toEqual({ setupHeading: false, setupCode: false, nameAndPhone: false, havePin: false });
+    expect(seen).toEqual({ codeBox: false, nameAndPhone: false, havePin: false });
     expect(html).toContain('Your PIN and phone number');
     expect(open).not.toHaveBeenCalled();
   });
@@ -86,9 +85,8 @@ describe.each(ADDRESSES)('PIN kiosk address %s with the walk-up build switch on'
   test('a stored identity on the tablet changes nothing', async () => {
     const identity = { deviceId: 'd1', organizationId: 'o1', locationId: null, label: 'x', installId: 'i1' };
     const { html, open, seen } = await tapSummon(url, { walkup: 'true', storedIdentity: identity });
-    expect(seen).toEqual({ setupHeading: false, setupCode: false, nameAndPhone: false, havePin: false });
+    expect(seen).toEqual({ codeBox: false, nameAndPhone: false, havePin: false });
     expect(html).toContain('Your PIN and phone number');
-    expect(html).not.toContain('Set up this kiosk');
     expect(open).not.toHaveBeenCalled();
   });
 
@@ -113,6 +111,7 @@ describe('where Summon Shuttle goes', () => {
     }
     expect(definitions.bgmclobby.walkUpBooking).toBeUndefined();
     expect(definitions.summerbest.walkUpBooking).toBeUndefined();
-    expect(summonDestination(definitions.topsjefferson, { enabledInBuild: true, demo: false, identity: false })).toBe('setup');
+    expect(summonDestination(definitions.topsjefferson, { enabledInBuild: true, demo: false, identity: false })).toBe('pin');
+    expect(summonDestination(definitions.topsjefferson, { enabledInBuild: true, demo: false, identity: true })).toBe('walkup');
   });
 });

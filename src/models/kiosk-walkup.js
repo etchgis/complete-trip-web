@@ -59,19 +59,21 @@ export const isWalkUpAvailable = (
 };
 
 /**
- * Where Summon Shuttle goes: 'walkup' (the name and phone choice), 'setup' (the
- * kiosk code screen) or 'pin' (the PIN form, as it always was).
+ * Where Summon Shuttle goes: 'walkup' (the name and phone choice) or 'pin'
+ * (the PIN form, as it always was). A tablet with no code, or one that was
+ * removed, always gets the PIN form.
  */
-export const summonDestination = (
-  kioskConfig,
-  {
-    enabledInBuild = walkUpEnabledInBuild,
-    demo = isWalkUpDemoActive(),
-    identity = hasUsableKioskIdentity(),
-  } = {}
-) => {
-  if (isWalkUpAvailable(kioskConfig, { enabledInBuild, demo, identity })) return 'walkup';
-  if (enabledInBuild && kioskOffersNamePhone(kioskConfig)) return 'setup';
-  return 'pin';
-};
+export const summonDestination = (kioskConfig, flags) =>
+  (isWalkUpAvailable(kioskConfig, flags) ? 'walkup' : 'pin');
 
+/**
+ * Whether staff can open the code box on this page: the build turns it on and
+ * the kiosk definition offers booking by name and phone. Nothing about the box
+ * is mounted anywhere else.
+ */
+export const staffEntryAvailable = (kioskConfig, { enabledInBuild = walkUpEnabledInBuild } = {}) =>
+  Boolean(enabledInBuild && kioskOffersNamePhone(kioskConfig));
+
+/** True when the page address asks for the code box with entry=staff. */
+export const staffEntryRequested = (search = window.location.search) =>
+  new URLSearchParams(search).get('entry') === 'staff';

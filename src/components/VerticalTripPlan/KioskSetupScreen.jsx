@@ -1,25 +1,13 @@
 import { useEffect, useRef } from 'react';
-import { Box, Button, Flex, Heading, IconButton, Input, Link, Text, FormLabel } from '@chakra-ui/react';
+import { Box, Button, Flex, Heading, IconButton, Input, Text, FormLabel } from '@chakra-ui/react';
 import { CloseIcon, WarningIcon } from '@chakra-ui/icons';
 import { observer } from 'mobx-react-lite';
 import useTranslation from '../../models/useTranslation';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import { isTabletKiosk } from '../../models/kiosk-layout';
 import { formatCode, getKioskPickupLine } from '../../services/device/kiosk-setup';
-import config from '../../config';
 import { getSizes, useVisualViewport, WalkUpLayoutStyles } from './walkUpLayout';
 import { useKioskSetup } from './useKioskSetup';
-
-const ERROR_TEXT = {
-  invalid: 'setupInvalid',
-  used: 'setupUsed',
-  expired: 'setupExpired',
-  canceled: 'setupCanceled',
-  tooMany: 'setupTooMany',
-  paused: 'setupPaused',
-  network: 'setupNetwork',
-  storage: 'setupStorage',
-};
 
 const ActionButton = ({ primary, ...props }) => {
   const sz = getSizes();
@@ -40,72 +28,46 @@ const ActionButton = ({ primary, ...props }) => {
 };
 
 /**
- * The kiosk's own setup screens: type the setup code, the ready screen, and
- * the removed screen. The PIN choice stays on the code and removed screens.
+ * The staff code box: one field for the code, then a short ready screen. A
+ * refused code shows one plain line and the box closes by itself.
  */
-const KioskSetupDialog = observer(({ onClose, onStart, onChoosePin, headerHeight = 60 }) => {
-  const isOpen = true;
-  useVisualViewport(isOpen);
+const KioskSetupDialog = observer(({ onClose, headerHeight = 60 }) => {
+  useVisualViewport(true);
   const { t } = useTranslation();
-  const { screen, identity, code, setCode, submit, working, errorKind, canSubmit, setUpAgain } = useKioskSetup();
+  const { screen, identity, code, setCode, submit, working, refused } = useKioskSetup({ onRefused: onClose });
   const headingRef = useRef(null);
 
   useEffect(() => {
-    if (isOpen && headingRef.current) headingRef.current.focus();
-  }, [isOpen, screen]);
+    if (headingRef.current) headingRef.current.focus();
+  }, [screen]);
 
   const sz = getSizes();
-  const helpPhone = config.CALL_CENTER_PHONE;
   const pickupLine = getKioskPickupLine(getCurrentKioskConfig());
 
-  const heading = (text) => (
-    <Heading as="h2" id="kiosk-setup-heading" size="lg" fontSize={sz.heading} ref={headingRef} tabIndex={-1} mb={3}
-      sx={{ '&:focus, &:focus-visible': { outline: 'none !important', boxShadow: 'none !important' } }}>
-      {text}
-    </Heading>
-  );
-
-  let title = t('walkUp.setupTitle');
   let body;
   let actions;
   if (screen === 'ready') {
-    title = t('walkUp.readyTitle');
     body = (
       <>
+        <Heading as="h2" id="kiosk-code-heading" size="lg" fontSize={sz.heading} ref={headingRef} tabIndex={-1} mb={3}
+          sx={{ '&:focus, &:focus-visible': { outline: 'none !important', boxShadow: 'none !important' } }}>
+          {t('walkUp.readyTitle')}
+        </Heading>
         <Text fontSize={sz.body} mb={2}>{t('walkUp.readyKiosk', { name: identity?.label || '' })}</Text>
         {pickupLine && <Text fontSize={sz.body} mb={2}>{t('walkUp.readyPickup', { line: pickupLine })}</Text>}
       </>
     );
-    actions = <ActionButton primary onClick={onStart}>{t('walkUp.readyStart')}</ActionButton>;
-  } else if (screen === 'removed') {
-    title = t('walkUp.removedText');
-    body = null;
-    // The help phone sits with the buttons so a short screen never scrolls it out of sight.
-    actions = (
-      <>
-        {helpPhone?.display && (
-          <Text fontSize={sz.body} mb={2}>
-            {t('walkUp.helpPhone')}{' '}
-            <Link href={`tel:${helpPhone.tel}`} aria-label={t('walkUp.helpPhoneLabel', { phone: helpPhone.display })}
-              color="blue.700" fontWeight="bold" textDecoration="underline">
-              {helpPhone.display}
-            </Link>
-          </Text>
-        )}
-        <ActionButton primary onClick={setUpAgain}>{t('walkUp.setupAgain')}</ActionButton>
-        <ActionButton onClick={onChoosePin}>{t('walkUp.havePin')}</ActionButton>
-      </>
-    );
+    actions = <ActionButton primary onClick={onClose}>{t('walkUp.readyDone')}</ActionButton>;
   } else {
     body = (
       <Box w="100%" onKeyDown={(e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); submit(); } }}>
-        <Text fontSize={sz.body} mb={sz.gap}>{t('walkUp.setupText')}</Text>
-        <FormLabel htmlFor="kiosk-setup-code" fontSize={sz.label}>{t('walkUp.setupCodeLabel')}</FormLabel>
+        <FormLabel htmlFor="kiosk-code" fontSize={sz.label}>{t('walkUp.codeLabel')}</FormLabel>
         <Input
-          id="kiosk-setup-code"
+          id="kiosk-code"
           value={formatCode(code)}
           onChange={(e) => setCode(e.target.value)}
-          isDisabled={working}
+          isDisabled={working || refused}
+          autoFocus
           autoComplete="off"
           autoCapitalize="characters"
           autoCorrect="off"
@@ -115,25 +77,17 @@ const KioskSetupDialog = observer(({ onClose, onStart, onChoosePin, headerHeight
           h={sz.inputH}
           letterSpacing="0.15em"
         />
-        {errorKind && (
-          <Box role="alert" aria-live="assertive" mt={3}>
+        <Box role="alert" aria-live="assertive" mt={3}>
+          {refused && (
             <Text color="red.600" fontSize={sz.error} fontWeight="bold">
               <WarningIcon mr={2} aria-label={t('walkUp.error')} />
-              {t(`walkUp.${ERROR_TEXT[errorKind]}`)}
+              {t('walkUp.codeRefused')}
             </Text>
-          </Box>
-        )}
-        <Box role="status" aria-live="polite" fontSize={sz.body} fontWeight="bold" mt={2}>
-          {working ? t('walkUp.setupWorking') : ''}
+          )}
         </Box>
       </Box>
     );
-    actions = (
-      <>
-        <ActionButton primary onClick={submit} isDisabled={!canSubmit}>{t('walkUp.setupButton')}</ActionButton>
-        <ActionButton onClick={onChoosePin}>{t('walkUp.havePin')}</ActionButton>
-      </>
-    );
+    actions = <ActionButton primary onClick={submit} isDisabled={working || refused}>{t('walkUp.codeOk')}</ActionButton>;
   }
 
   const dialogProps = isTabletKiosk
@@ -148,7 +102,7 @@ const KioskSetupDialog = observer(({ onClose, onStart, onChoosePin, headerHeight
       <Flex
         role="dialog"
         aria-modal="true"
-        aria-labelledby="kiosk-setup-heading"
+        aria-labelledby={screen === 'ready' ? 'kiosk-code-heading' : undefined}
         background="white"
         zIndex={3}
         boxShadow="md"
@@ -172,7 +126,6 @@ const KioskSetupDialog = observer(({ onClose, onStart, onChoosePin, headerHeight
         />
         <Box className="walkup-scroll" flex="1 1 auto" minH="0" overflowY="auto" w="100%">
           <Box w="100%" maxW={sz.maxW} mx="auto" px={6} pt={sz.big ? 20 : 14}>
-            {heading(title)}
             {body}
           </Box>
         </Box>
@@ -184,7 +137,7 @@ const KioskSetupDialog = observer(({ onClose, onStart, onChoosePin, headerHeight
   );
 });
 
-// The dialog is mounted only while it is open, so what was typed is gone when
+// The box is mounted only while it is open, so what was typed is gone when
 // it closes and the next person starts with an empty field.
 const KioskSetupScreen = ({ isOpen, ...props }) => (isOpen ? <KioskSetupDialog {...props} /> : null);
 

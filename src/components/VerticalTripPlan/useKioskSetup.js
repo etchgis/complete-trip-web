@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { loadOrCreateKioskKeyPair } from '../../services/device/kiosk-key-load-or-create';
 import { exportKioskPublicKey } from '../../services/device/kiosk-crypto';
 import {
-  beginSetupAgain,
-  endSetupAgain,
   getKioskIdentityState,
   getOrCreateInstallId,
   initKioskIdentityState,
@@ -14,8 +12,8 @@ import {
 import { forgetHeldKioskToken, warmKioskToken } from '../../services/device/kiosk-token';
 import { cleanViewport, filterCodeInput, redeemKioskCode } from '../../services/device/kiosk-setup';
 
-// After a network failure the same request is sent again this often.
-export const SETUP_RETRY_MS = 10000;
+// How long the refusal line stays up before the box closes.
+export const REFUSED_SHOW_MS = 3000;
 
 /** The shared identity state, as a React value. Loads it once on first use. */
 const ignoreChanges = () => () => {};
@@ -30,126 +28,107 @@ export const useKioskIdentity = (enabled = true) => {
 };
 
 /**
- * State for the kiosk setup screen. The screen shown is 'removed', 'ready'
- * (an identity exists) or 'code' (type the setup code).
+ * State for the staff code box. The screen is 'code' (type the code) or 'ready'
+ * (the code was accepted). Any refusal sets refused, and onRefused is called
+ * a moment later so the box can close.
  */
-export const useKioskSetup = () => {
+export const useKioskSetup = ({ onRefused } = {}) => {
   const identityState = useKioskIdentity();
   const [code, setCodeValue] = useState('');
   const [working, setWorking] = useState(false);
-  const [errorKind, setErrorKind] = useState(null);
-  const [blocked, setBlocked] = useState(false);
-  const retryTimer = useRef(null);
-  const blockTimer = useRef(null);
+  const [refused, setRefused] = useState(false);
+  const [accepted, setAccepted] = useState(null);
+  const closeTimer = useRef(null);
   const alive = useRef(true);
-
-  const stopRetry = () => {
-    clearTimeout(retryTimer.current);
-    retryTimer.current = null;
-  };
+  const busy = useRef(false);
+  const onRefusedRef = useRef(onRefused);
+  onRefusedRef.current = onRefused;
 
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
-      stopRetry();
-      clearTimeout(blockTimer.current);
-      endSetupAgain();
+      clearTimeout(closeTimer.current);
     };
   }, []);
 
-  // Builds the request once, then sends it. A retry sends the same request.
-  const send = useCallback(async (code, built) => {
-    setWorking(true);
-    setErrorKind(null);
-    let req = built;
-    if (!req) {
-      try {
-        const keyPair = await loadOrCreateKioskKeyPair();
-        req = {
-          code,
-          publicKeyJwk: await exportKioskPublicKey(keyPair.publicKey),
-          installId: await getOrCreateInstallId(),
-          viewport: cleanViewport(window.innerWidth, window.innerHeight, window.devicePixelRatio),
-        };
-      } catch (e) {
-        // The browser cannot keep the key. Trying again will not change that.
-        if (alive.current) { setWorking(false); setErrorKind('storage'); }
-        return;
-      }
-    }
-    const result = await redeemKioskCode(req);
+  const refuse = () => {
     if (!alive.current) return;
-    if (result.ok) {
-      try {
-        await saveKioskIdentity({
-          deviceId: result.deviceId,
-          organizationId: result.organizationId,
-          locationId: result.locationId ?? null,
-          label: result.label,
-          installId: req.installId,
-        });
-      } catch (e) {
-        if (alive.current) { setWorking(false); setErrorKind('storage'); }
-        return;
-      }
+    setWorking(false);
+    setRefused(true);
+    clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => { if (onRefusedRef.current) onRefusedRef.current(); }, REFUSED_SHOW_MS);
+  };
+
+  const send = async (value) => {
+    let req;
+    try {
+      const keyPair = await loadOrCreateKioskKeyPair();
+      req = {
+        code: value,
+        publicKeyJwk: await exportKioskPublicKey(keyPair.publicKey),
+        installId: await getOrCreateInstallId(),
+        viewport: cleanViewport(window.innerWidth, window.innerHeight, window.devicePixelRatio),
+      };
+    } catch (e) {
+      busy.current = false;
+      refuse();
+      return;
+    }
+    let result;
+    try {
+      result = await redeemKioskCode(req);
+    } catch (e) {
+      result = { ok: false };
+    }
+    busy.current = false;
+    if (!alive.current) return;
+    if (!result.ok) {
+      refuse();
+      return;
+    }
+    try {
+      const saved = await saveKioskIdentity({
+        deviceId: result.deviceId,
+        organizationId: result.organizationId,
+        locationId: result.locationId ?? null,
+        label: result.label,
+        installId: req.installId,
+      });
+      if (!alive.current) return;
       forgetHeldKioskToken();
       warmKioskToken();
       requestPersistentStorage();
       setWorking(false);
       setCodeValue('');
-      return;
+      setAccepted(saved);
+    } catch (e) {
+      refuse();
     }
-    setWorking(false);
-    setErrorKind(result.kind);
-    if (result.kind === 'network') {
-      retryTimer.current = setTimeout(() => send(code, req), SETUP_RETRY_MS);
-    }
-    if (result.kind === 'tooMany' && result.retryAfterMs) {
-      setBlocked(true);
-      blockTimer.current = setTimeout(() => setBlocked(false), result.retryAfterMs);
-    }
-  }, []);
+  };
 
   const setCode = (value) => {
-    stopRetry();
-    setErrorKind(null);
-    setCodeValue(filterCodeInput(value));
+    if (!refused) setCodeValue(filterCodeInput(value));
   };
 
   const submit = () => {
-    stopRetry();
-    if (working || blocked || identityState.readFailed) return;
-    if (code.length !== 8) {
-      setErrorKind('invalid');
+    if (busy.current || refused || accepted) return;
+    if (code.length !== 8 || identityState.readFailed) {
+      refuse();
       return;
     }
-    send(code, null);
+    busy.current = true;
+    setWorking(true);
+    send(code);
   };
-
-  const setUpAgain = () => {
-    stopRetry();
-    setCodeValue('');
-    setErrorKind(null);
-    beginSetupAgain();
-  };
-
-  let screen = 'code';
-  if (!identityState.settingUpAgain && identityState.identity && identityState.removed) screen = 'removed';
-  else if (!identityState.settingUpAgain && identityState.identity) screen = 'ready';
-
-  // A stored identity that could not be read is not the same as no identity.
-  const shownError = errorKind || (identityState.readFailed ? 'storage' : null);
 
   return {
-    screen,
-    identity: identityState.identity,
+    screen: accepted ? 'ready' : 'code',
+    identity: accepted,
     code,
     setCode,
     submit,
     working,
-    errorKind: shownError,
-    canSubmit: !working && !blocked && !identityState.readFailed,
-    setUpAgain,
+    refused,
   };
 };

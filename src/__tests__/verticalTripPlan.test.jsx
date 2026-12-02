@@ -75,18 +75,18 @@ const mountKiosk = async (identity) => {
   await act(async () => { await new Promise(r => setTimeout(r, 20)); });
 };
 
-test('a kiosk with no identity opens the setup code screen on Summon Shuttle', async () => {
+test('a kiosk with no identity opens the PIN form on Summon Shuttle', async () => {
   await mountKiosk(null);
   fireEvent.click(screen.getByRole('button', { name: 'Summon Shuttle' }));
-  expect(screen.getByRole('heading', { name: 'Set up this kiosk' })).toBeTruthy();
-  expect(screen.getByLabelText('Setup code')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Your PIN and phone number' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Use my name and phone number/ })).toBeNull();
 });
 
 test('a kiosk with a stored identity opens the booking choice, loaded at page start', async () => {
   await mountKiosk({ deviceId: 'd1', organizationId: 'o1', locationId: null, label: 'Clinic lobby kiosk', installId: 'i1' });
   fireEvent.click(screen.getByRole('button', { name: 'Summon Shuttle' }));
   expect(screen.getByRole('button', { name: /Use my name and phone number/ })).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: 'Set up this kiosk' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Your PIN and phone number' })).toBeNull();
 });
 
 test('the booking modal stays open when the kiosk is found removed in the background', async () => {
@@ -150,19 +150,4 @@ test('Tops with the build switch off never opens the kiosk identity database', a
 test('Tops with the build switch on does read the identity at page start', async () => {
   const open = await mountWithIndexedDbSpy('/?mode=kiosk&kiosk=topsjefferson');
   expect(open).toHaveBeenCalled();
-});
-
-test('tapping Summon Shuttle on a removed kiosk asks the sign-in service again', async () => {
-  const recheck = vi.fn().mockResolvedValue(true);
-  const actual = await vi.importActual('../services/device/kiosk-token');
-  vi.doMock('../services/device/kiosk-token', () => ({
-    ...actual,
-    recheckRemovedKiosk: recheck,
-  }));
-  await mountKiosk({ deviceId: 'd1', organizationId: 'o1', locationId: null, label: 'Clinic lobby kiosk', installId: 'i1' });
-  const { markKioskRemoved } = await import('../services/device/kiosk-identity');
-  await act(async () => { markKioskRemoved(); });
-  fireEvent.click(screen.getByRole('button', { name: 'Summon Shuttle' }));
-  expect(recheck).toHaveBeenCalledTimes(1);
-  vi.doUnmock('../services/device/kiosk-token');
 });
