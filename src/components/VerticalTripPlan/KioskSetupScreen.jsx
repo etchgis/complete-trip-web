@@ -34,7 +34,7 @@ const ActionButton = ({ primary, ...props }) => {
 const KioskSetupDialog = observer(({ onClose, headerHeight = 60 }) => {
   useVisualViewport(true);
   const { t } = useTranslation();
-  const { screen, identity, code, setCode, submit, working, refused } = useKioskSetup({ onRefused: onClose });
+  const { screen, identity, code, setCode, submit, working, refused } = useKioskSetup({ onClose: onClose });
   const headingRef = useRef(null);
 
   useEffect(() => {
@@ -103,6 +103,8 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60 }) => {
         role="dialog"
         aria-modal="true"
         aria-labelledby={screen === 'ready' ? 'kiosk-code-heading' : undefined}
+        aria-label={screen === 'ready' ? undefined : t('walkUp.codeLabel')}
+        onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
         background="white"
         zIndex={3}
         boxShadow="md"
