@@ -20,6 +20,7 @@ import config from '../config';
 import { getCurrentKioskConfig } from '../models/kiosk-definitions';
 import KioskSetupScreen from '../components/VerticalTripPlan/KioskSetupScreen';
 import { useStaffHold } from '../hooks/useStaffHold';
+import { STAFF_HOLD_STYLE } from '../hooks/useStaffHold';
 import { staffEntryAvailable, staffEntryRequested } from '../models/kiosk-walkup';
 import { TABLET_SCREEN_HEIGHT, isTabletKiosk, kioskHasOwnKeyboard } from '../models/kiosk-layout';
 
@@ -125,8 +126,14 @@ const Layout = observer(({ showMap, isHome, children, verify }) => {
   const staffEntryOn = ux === 'kiosk' && staffEntryAvailable(kioskConfig);
   const [staffOpen, setStaffOpen] = useState(() => staffEntryOn && staffEntryRequested());
   const staffHold = useStaffHold(staffEntryOn ? () => setStaffOpen(true) : null);
+  // The address parameter opens the box once, then is removed so a reload,
+  // a browser restart or the back button does not open it for a visitor.
   useEffect(() => {
-    if (staffEntryOn && staffEntryRequested()) setStaffOpen(true);
+    if (!staffEntryOn || !staffEntryRequested()) return;
+    setStaffOpen(true);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('entry');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   }, [staffEntryOn]);
 
   return (
@@ -152,7 +159,7 @@ const Layout = observer(({ showMap, isHome, children, verify }) => {
                 fontWeight="bold"
                 mt={4}
                 textAlign="center"
-                sx={staffEntryOn ? { userSelect: 'none', WebkitTouchCallout: 'none' } : undefined}
+                sx={staffEntryOn ? STAFF_HOLD_STYLE : undefined}
                 {...staffHold}
               >
                 {kioskConfig.displayName}

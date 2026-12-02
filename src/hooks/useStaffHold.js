@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 export const STAFF_HOLD_MS = 5000;
 
+// Keeps the browser from selecting text, showing a menu or taking over the
+// touch as a pan while the name is held.
+export const STAFF_HOLD_STYLE = { userSelect: 'none', WebkitTouchCallout: 'none', touchAction: 'none' };
+
 /**
  * Pointer handlers that call onHold after the pointer stays down on the element
  * for 5 seconds. Letting go, moving away or leaving the element cancels it.

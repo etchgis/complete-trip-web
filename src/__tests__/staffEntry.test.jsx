@@ -50,14 +50,14 @@ describe.each(cases)('$address, $state, build switch $walkup', ({ address, url, 
     const text = page.body().textContent;
     BANNED.forEach((word) => expect(text).not.toMatch(word));
     if (!opensChoice) expect(text).not.toContain('I have a PIN');
-    expect(screen.queryByLabelText('Code')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Code' })).toBeNull();
   });
 
   test('the hold target and code box exist only for Tops with the switch on', async () => {
     const page = await mountPage({ url, walkup, ...opts });
     const held = page.body().querySelector('[data-staff-hold]');
     expect(Boolean(held)).toBe(isTops && walkup === 'true');
-    expect(screen.queryByLabelText('Code')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Code' })).toBeNull();
   });
 
   if (!isTops) {

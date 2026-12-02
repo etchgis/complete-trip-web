@@ -23,6 +23,7 @@ export const mountPage = async ({
   stored = null,
   tokenAnswer = 'ok', // 'ok' | 'removed' | 'network'
   redeem = null,
+  largeScreen = false,
 }) => {
   const calls = [];
   const records = new Map(stored ? [['identity', stored]] : []);
@@ -46,6 +47,18 @@ export const mountPage = async ({
     generateKioskKeyPair: async () => ({}),
     signKioskNonce: async () => new Uint8Array(64),
   }));
+  if (largeScreen) {
+    vi.doMock('../models/kiosk-definitions', async () => {
+      const actual = await vi.importActual('../models/kiosk-definitions');
+      return {
+        ...actual,
+        getCurrentKioskConfig: () => {
+          const config = actual.getCurrentKioskConfig();
+          return config ? { ...config, device: { ...config.device, screen: 'large' } } : config;
+        },
+      };
+    });
+  }
   if (redeem) {
     vi.doMock('../services/device/kiosk-setup', async () => ({
       ...(await vi.importActual('../services/device/kiosk-setup')),
@@ -105,6 +118,8 @@ export const settle = (ms = 30) => act(async () => { await new Promise((r) => se
 export const resetPage = async (cleanup) => {
   cleanup();
   vi.doUnmock('../services/device/kiosk-setup');
+  vi.doUnmock('../models/kiosk-definitions');
+  vi.doUnmock('../services/device/kiosk-token');
   delete globalThis.indexedDB;
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();

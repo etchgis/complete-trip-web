@@ -16,7 +16,14 @@ const OTHERS = {
   'unknown id': '/?mode=kiosk&kiosk=notakiosk',
 };
 
-const codeBoxOpen = () => screen.queryByLabelText('Code') !== null;
+const codeBoxOpen = () => screen.queryByRole('textbox', { name: 'Code' }) !== null;
+// The large-screen page hides its app area below the sm width, which is how jsdom sees it, so look past hidden.
+const codeBoxPresent = () => screen.queryByRole('textbox', { name: 'Code', hidden: true }) !== null;
+const touchActionOf = (el) => {
+  const css = [...document.querySelectorAll('style')].map((n) => n.textContent).join('\n');
+  const classes = String(el.className).split(/\s+/).filter(Boolean);
+  return classes.some((c) => new RegExp(`\\.${c}[^{]*\\{[^}]*touch-action:\\s*none`).test(css)) ? 'none' : 'other';
+};
 const advance = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const holdTarget = (page) => page.body().querySelector('[data-staff-hold]');
 
@@ -109,10 +116,81 @@ describe('entry=staff in the address', () => {
   });
 });
 
+describe('entry=staff is taken out of the address', () => {
+  test('the box opens, the address loses only entry, and a remount does not open it', async () => {
+    await mountPage({ url: `${TOPS}&entry=staff&foo=bar#top` });
+    expect(codeBoxOpen()).toBe(true);
+    const now = new URL(window.location.href);
+    expect(now.searchParams.has('entry')).toBe(false);
+    expect(now.searchParams.get('mode')).toBe('kiosk');
+    expect(now.searchParams.get('kiosk')).toBe('topsjefferson');
+    expect(now.searchParams.get('foo')).toBe('bar');
+    expect(now.hash).toBe('#top');
+    const current = `${now.pathname}${now.search}${now.hash}`;
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    cleanup();
+    vi.resetModules();
+    await mountPage({ url: current });
+    expect(codeBoxOpen()).toBe(false);
+  });
+
+  test.each(Object.entries(OTHERS))('the address is untouched on %s', async (_name, url) => {
+    await mountPage({ url: `${url}&entry=staff` });
+    expect(window.location.search).toContain('entry=staff');
+  });
+
+  test('the address is untouched on Tops with the switch off', async () => {
+    await mountPage({ url: `${TOPS}&entry=staff`, walkup: 'false' });
+    expect(window.location.search).toContain('entry=staff');
+  });
+
+  test('the address is untouched when the box opens by a hold', async () => {
+    const page = await mountPage({ url: `${TOPS}&foo=bar` });
+    const before = window.location.search;
+    vi.useFakeTimers();
+    fireEvent.pointerDown(holdTarget(page));
+    await advance(5000);
+    expect(codeBoxOpen()).toBe(true);
+    expect(window.location.search).toBe(before);
+  });
+});
+
+describe('the large-screen header hold target', () => {
+  test('5 seconds opens the code box when the kiosk is walk-up', async () => {
+    const page = await mountPage({ url: TOPS, largeScreen: true });
+    expect(holdTarget(page)).toBeTruthy();
+    vi.useFakeTimers();
+    fireEvent.pointerDown(holdTarget(page));
+    await advance(4999);
+    expect(codeBoxPresent()).toBe(false);
+    await advance(1);
+    expect(codeBoxPresent()).toBe(true);
+    expect(touchActionOf(holdTarget(page))).toBe('none');
+  });
+
+  test.each(Object.entries(OTHERS))('does nothing on %s', async (_name, url) => {
+    const page = await mountPage({ url, largeScreen: true });
+    expect(holdTarget(page)).toBeNull();
+    expect(codeBoxPresent()).toBe(false);
+  });
+
+  test('does nothing on Tops with the switch off', async () => {
+    const page = await mountPage({ url: TOPS, walkup: 'false', largeScreen: true });
+    expect(holdTarget(page)).toBeNull();
+  });
+});
+
+describe('the hold target on a tablet', () => {
+  test('uses touch-action none so a pan does not cancel the hold', async () => {
+    const page = await mountPage({ url: TOPS });
+    expect(touchActionOf(holdTarget(page))).toBe('none');
+  });
+});
+
 describe('typing a code', () => {
   const REFUSALS = ['invalid', 'used', 'expired', 'canceled', 'tooMany', 'paused', 'network'];
   const typeAndSubmit = async (value) => {
-    fireEvent.change(screen.getByLabelText('Code'), { target: { value } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value } });
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
     await advance(0);
   };
@@ -169,6 +247,71 @@ describe('typing a code', () => {
     expect(screen.getByRole('button', { name: /Use my name and phone number/ })).toBeTruthy();
   });
 
+  test('a double tap on OK sends one request', async () => {
+    const redeem = vi.fn(() => new Promise(() => {}));
+    await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    vi.useFakeTimers();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value: 'ABCD2345' } });
+    const ok = screen.getByRole('button', { name: 'OK' });
+    fireEvent.click(ok);
+    fireEvent.click(ok);
+    await advance(50);
+    expect(redeem).toHaveBeenCalledTimes(1);
+  });
+
+  test('closing during the request still saves an accepted code', async () => {
+    let answer;
+    const redeem = vi.fn(() => new Promise((r) => { answer = r; }));
+    const page = await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value: 'ABCD2345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await settle();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    expect(codeBoxOpen()).toBe(false);
+    answer({ ok: true, ...IDENTITY });
+    await settle();
+    expect(page.records.has('identity')).toBe(true);
+    expect(codeBoxOpen()).toBe(false);
+  });
+
+  test('a warm-up that throws after the save still shows Ready', async () => {
+    let explode = false;
+    vi.doMock('../services/device/kiosk-token', async () => {
+      const actual = await vi.importActual('../services/device/kiosk-token');
+      return { ...actual, warmKioskToken: (...a) => { if (explode) { explode = false; throw new Error('warm'); } return actual.warmKioskToken(...a); } };
+    });
+    const redeem = vi.fn().mockResolvedValue({ ok: true, ...IDENTITY });
+    const page = await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    explode = true;
+    fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value: 'ABCD2345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await settle(80);
+    vi.doUnmock('../services/device/kiosk-token');
+    expect(screen.getByRole('heading', { name: 'Ready' })).toBeTruthy();
+    expect(screen.queryByText('That code did not work.')).toBeNull();
+    expect(page.records.has('identity')).toBe(true);
+  });
+
+  test('the Ready screen closes by itself after 10 seconds', async () => {
+    const redeem = vi.fn().mockResolvedValue({ ok: true, ...IDENTITY });
+    await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    vi.useFakeTimers();
+    await typeAndSubmit('ABCD2345');
+    await advance(50);
+    expect(screen.getByRole('heading', { name: 'Ready' })).toBeTruthy();
+    await advance(9000);
+    expect(screen.getByRole('heading', { name: 'Ready' })).toBeTruthy();
+    await advance(1100);
+    expect(screen.queryByRole('heading', { name: 'Ready' })).toBeNull();
+  });
+
+  test('the code screen has an accessible name and Escape closes the box', async () => {
+    await mountPage({ url: `${TOPS}&entry=staff` });
+    expect(screen.getByRole('dialog', { name: 'Code' })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Code' }), { key: 'Escape' });
+    expect(codeBoxOpen()).toBe(false);
+  });
+
   test('the close control closes the box', async () => {
     await mountPage({ url: `${TOPS}&entry=staff` });
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
@@ -202,7 +345,7 @@ describe('a removed or unreachable kiosk', () => {
 });
 
 describe('the words in the code box', () => {
-  const keys = ['codeLabel', 'codeOk', 'codeRefused', 'readyTitle', 'readyKiosk', 'readyPickup', 'readyDone'];
+  const keys = ['appText', 'codeLabel', 'codeOk', 'codeRefused', 'readyTitle', 'readyKiosk', 'readyPickup', 'readyDone'];
   const copy = genLocales().walkUp;
 
   test.each(['en', 'es'])('%s has every key and no banned word', (lang) => {
@@ -219,6 +362,9 @@ describe('the words in the code box', () => {
     expect(copy.en.codeRefused).toBe('That code did not work.');
     expect(copy.en.readyTitle).toBe('Ready');
     expect(copy.en.readyDone).toBe('Done');
+    expect(copy.en.appText).toBe('We can email you a link to get the app. Then you can summon the shuttle from your phone.');
+    expect(copy.es.readyDone).toBe('Cerrar');
+    expect(copy.es.readyTitle).toBe('Listo');
     expect(copy.es.codeRefused).toBe('Ese código no funcionó.');
   });
 
