@@ -16,7 +16,7 @@ import { cleanViewport, filterCodeInput, redeemKioskCode } from '../../services/
 export const REFUSED_SHOW_MS = 3000;
 
 // How long the Ready screen stays up if nobody taps Done.
-export const READY_SHOW_MS = 10000;
+export const READY_SHOW_MS = 60000;
 
 /** The shared identity state, as a React value. Loads it once on first use. */
 const ignoreChanges = () => () => {};

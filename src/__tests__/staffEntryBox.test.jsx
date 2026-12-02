@@ -292,14 +292,16 @@ describe('typing a code', () => {
     expect(page.records.has('identity')).toBe(true);
   });
 
-  test('the Ready screen closes by itself after 10 seconds', async () => {
+  test('the Ready screen stays for staff to read and closes by itself only after 60 seconds', async () => {
     const redeem = vi.fn().mockResolvedValue({ ok: true, ...IDENTITY });
     await mountPage({ url: `${TOPS}&entry=staff`, redeem });
     vi.useFakeTimers();
     await typeAndSubmit('ABCD2345');
     await advance(50);
     expect(screen.getByRole('heading', { name: 'Ready' })).toBeTruthy();
-    await advance(9000);
+    await advance(30000);
+    expect(screen.getByRole('heading', { name: 'Ready' })).toBeTruthy();
+    await advance(29000);
     expect(screen.getByRole('heading', { name: 'Ready' })).toBeTruthy();
     await advance(1100);
     expect(screen.queryByRole('heading', { name: 'Ready' })).toBeNull();
