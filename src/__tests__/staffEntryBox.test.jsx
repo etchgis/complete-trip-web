@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import genLocales from '../models/locales';
-import { BANNED, IDENTITY, TOPS, mountPage, resetPage, sameId, settle } from './staffEntryHarness';
+import { BANNED, IDENTITY, TOPS, mountPage, pointerEvent, resetPage, sameId, settle } from './staffEntryHarness';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -19,13 +19,21 @@ const OTHERS = {
 const codeBoxOpen = () => screen.queryByRole('textbox', { name: 'Code' }) !== null;
 // The large-screen page hides its app area below the sm width, which is how jsdom sees it, so look past hidden.
 const codeBoxPresent = () => screen.queryByRole('textbox', { name: 'Code', hidden: true }) !== null;
-const touchActionOf = (el) => {
+const cssRuleHas = (el, pattern) => {
   const css = [...document.querySelectorAll('style')].map((n) => n.textContent).join('\n');
   const classes = String(el.className).split(/\s+/).filter(Boolean);
-  return classes.some((c) => new RegExp(`\\.${c}[^{]*\\{[^}]*touch-action:\\s*none`).test(css)) ? 'none' : 'other';
+  return classes.some((c) => new RegExp(`\\.${c}[^{]*\\{[^}]*${pattern}`).test(css));
 };
+const touchActionOf = (el) => (cssRuleHas(el, 'touch-action:\\s*none') ? 'none' : 'other');
 const advance = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const holdTarget = (page) => page.body().querySelector('[data-staff-hold]');
+const lift = (target) => fireEvent(target, pointerEvent('pointerup', { pointerType: 'touch', clientX: 100, clientY: 20 }));
+const openByHold = async (page, pointerType = 'touch') => {
+  const target = holdTarget(page);
+  fireEvent(target, pointerEvent('pointerdown', { pointerType, clientX: 100, clientY: 20 }));
+  await advance(5000);
+  return target;
+};
 
 describe('hold the location name', () => {
   test('5 seconds opens the code box', async () => {
@@ -80,6 +88,38 @@ describe('hold the location name', () => {
   test('Tops with the build switch off has no hold target', async () => {
     const page = await mountPage({ url: TOPS, walkup: 'false' });
     expect(holdTarget(page)).toBeNull();
+  });
+
+  test.each(['mouse', 'touch'])('a 5 second %s hold opens the code box', async (pointerType) => {
+    const page = await mountPage({ url: TOPS });
+    vi.useFakeTimers();
+    fireEvent(holdTarget(page), pointerEvent('pointerdown', { pointerType, clientX: 100, clientY: 20 }));
+    await advance(4999);
+    expect(codeBoxOpen()).toBe(false);
+    await advance(1);
+    expect(codeBoxOpen()).toBe(true);
+  });
+
+  test.each(['mouse', 'touch'])('a 10 px %s move during the hold does not cancel it', async (pointerType) => {
+    const page = await mountPage({ url: TOPS });
+    vi.useFakeTimers();
+    const target = holdTarget(page);
+    fireEvent(target, pointerEvent('pointerdown', { pointerType, clientX: 100, clientY: 20 }));
+    await advance(2000);
+    fireEvent(target, pointerEvent('pointermove', { pointerType, clientX: 110, clientY: 20 }));
+    await advance(3000);
+    expect(codeBoxOpen()).toBe(true);
+  });
+
+  test.each(['mouse', 'touch'])('a 30 px %s move during the hold cancels it', async (pointerType) => {
+    const page = await mountPage({ url: TOPS });
+    vi.useFakeTimers();
+    const target = holdTarget(page);
+    fireEvent(target, pointerEvent('pointerdown', { pointerType, clientX: 100, clientY: 20 }));
+    await advance(2000);
+    fireEvent(target, pointerEvent('pointermove', { pointerType, clientX: 130, clientY: 20 }));
+    await advance(4000);
+    expect(codeBoxOpen()).toBe(false);
   });
 });
 
@@ -185,6 +225,109 @@ describe('the hold target on a tablet', () => {
     const page = await mountPage({ url: TOPS });
     expect(touchActionOf(holdTarget(page))).toBe('none');
   });
+
+  test('adds a 14 px hit area around the text without shifting layout', async () => {
+    const page = await mountPage({ url: TOPS });
+    const target = holdTarget(page);
+    expect(cssRuleHas(target, 'padding:\\s*14px')).toBe(true);
+    expect(cssRuleHas(target, 'margin:\\s*-14px')).toBe(true);
+  });
+});
+
+describe('early close guard after the box opens', () => {
+  test('the close button is ignored until 800 ms after the finger lifts', async () => {
+    const page = await mountPage({ url: TOPS });
+    vi.useFakeTimers();
+    const target = await openByHold(page, 'touch');
+    fireEvent(target, pointerEvent('pointerup', { pointerType: 'touch', clientX: 100, clientY: 20 }));
+    expect(codeBoxOpen()).toBe(true);
+
+    const closeBtn = within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' });
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(true);
+
+    await advance(700);
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(true);
+
+    await advance(200);
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(false);
+  });
+
+  test('a finger held long after the box opened still cannot close it when it lifts', async () => {
+    const page = await mountPage({ url: TOPS });
+    vi.useFakeTimers();
+    const target = await openByHold(page, 'touch');
+    await advance(2000);
+    expect(codeBoxOpen()).toBe(true);
+    const closeBtn = within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' });
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(true);
+    fireEvent(target, pointerEvent('pointerup', { pointerType: 'touch', clientX: 100, clientY: 20 }));
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(true);
+    await advance(800);
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(false);
+  });
+
+  test('Escape is ignored until 800 ms after the finger lifts', async () => {
+    const page = await mountPage({ url: TOPS });
+    vi.useFakeTimers();
+    lift(await openByHold(page, 'touch'));
+    expect(codeBoxOpen()).toBe(true);
+
+    const input = screen.getByRole('textbox', { name: 'Code' });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(codeBoxOpen()).toBe(true);
+
+    await advance(700);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(codeBoxOpen()).toBe(true);
+
+    await advance(200);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(codeBoxOpen()).toBe(false);
+  });
+
+  test('Done on Ready is ignored right after the finger lifts and closes later', async () => {
+    const redeem = vi.fn().mockResolvedValue({ ok: true, ...IDENTITY });
+    const page = await mountPage({ url: TOPS, redeem });
+    vi.useFakeTimers();
+    lift(await openByHold(page, 'touch'));
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value: 'ABCD2345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await advance(50);
+    expect(screen.getByRole('heading', { name: 'Ready' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('heading', { name: 'Ready' })).toBeTruthy();
+
+    await advance(1250);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('heading', { name: 'Ready' })).toBeNull();
+    expect(codeBoxOpen()).toBe(false);
+  });
+
+  test('a refused code still closes by itself at 3 seconds even when typed right away', async () => {
+    const redeem = vi.fn().mockResolvedValue({ ok: false, kind: 'invalid' });
+    const page = await mountPage({ url: TOPS, redeem });
+    vi.useFakeTimers();
+    await openByHold(page, 'touch');
+
+    await advance(100);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value: 'ABCD2345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await advance(0);
+    expect(screen.getByText('That code did not work.')).toBeTruthy();
+
+    await advance(2999);
+    expect(codeBoxOpen()).toBe(true);
+    await advance(1);
+    expect(codeBoxOpen()).toBe(false);
+  });
 });
 
 describe('typing a code', () => {
@@ -238,6 +381,7 @@ describe('typing a code', () => {
     expect(screen.getByText('Kiosk: Tops lobby')).toBeTruthy();
     expect(screen.getByText('Pickup: Front of the Tops store, under the Tops sign')).toBeTruthy();
     BANNED.forEach((word) => expect(page.body().textContent).not.toMatch(word));
+    await advance(1200);
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('heading', { name: 'Ready' })).toBeNull();
     expect(codeBoxOpen()).toBe(false);
@@ -263,13 +407,14 @@ describe('typing a code', () => {
     let answer;
     const redeem = vi.fn(() => new Promise((r) => { answer = r; }));
     const page = await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    vi.useFakeTimers();
     fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value: 'ABCD2345' } });
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
-    await settle();
+    await advance(1300);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     expect(codeBoxOpen()).toBe(false);
     answer({ ok: true, ...IDENTITY });
-    await settle();
+    await advance(50);
     expect(page.records.has('identity')).toBe(true);
     expect(codeBoxOpen()).toBe(false);
   });
@@ -309,13 +454,17 @@ describe('typing a code', () => {
 
   test('the code screen has an accessible name and Escape closes the box', async () => {
     await mountPage({ url: `${TOPS}&entry=staff` });
+    vi.useFakeTimers();
     expect(screen.getByRole('dialog', { name: 'Code' })).toBeTruthy();
+    await advance(1300);
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Code' }), { key: 'Escape' });
     expect(codeBoxOpen()).toBe(false);
   });
 
   test('the close control closes the box', async () => {
     await mountPage({ url: `${TOPS}&entry=staff` });
+    vi.useFakeTimers();
+    await advance(1300);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     expect(codeBoxOpen()).toBe(false);
   });

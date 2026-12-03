@@ -159,7 +159,7 @@ const Layout = observer(({ showMap, isHome, children, verify }) => {
                 fontWeight="bold"
                 mt={4}
                 textAlign="center"
-                sx={staffEntryOn ? STAFF_HOLD_STYLE : undefined}
+                sx={staffEntryOn ? { ...STAFF_HOLD_STYLE, marginTop: 'calc(1rem - 14px)' } : undefined}
                 {...staffHold}
               >
                 {kioskConfig.displayName}

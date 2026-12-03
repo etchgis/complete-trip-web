@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Box, Button, Flex, Heading, IconButton, Input, Text, FormLabel } from '@chakra-ui/react';
 import { CloseIcon, WarningIcon } from '@chakra-ui/icons';
 import { observer } from 'mobx-react-lite';
+import { staffPointer } from '../../hooks/useStaffHold';
 import useTranslation from '../../models/useTranslation';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import { isTabletKiosk } from '../../models/kiosk-layout';
@@ -27,6 +28,10 @@ const ActionButton = ({ primary, ...props }) => {
   );
 };
 
+// Ignore manual close requests while the finger that opened the box is still down
+// and for a moment after it lifts, so the tap sent on lifting cannot close the box.
+const CLOSE_GUARD_MS = 800;
+
 /**
  * The staff code box: one field for the code, then a short ready screen. A
  * refused code shows one plain line and the box closes by itself.
@@ -36,6 +41,18 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60 }) => {
   const { t } = useTranslation();
   const { screen, identity, code, setCode, submit, working, refused } = useKioskSetup({ onClose: onClose });
   const headingRef = useRef(null);
+  const openedAt = useRef(null);
+
+  useEffect(() => {
+    openedAt.current = Date.now();
+  }, []);
+
+  const handleClose = () => {
+    // A pointer that never reports being lifted must not lock the box shut, so it only counts for 20 s.
+    if (openedAt.current === null || (staffPointer.down && Date.now() - staffPointer.downAt < 20000)) return;
+    if (Date.now() - Math.max(openedAt.current, staffPointer.lastUpAt) < CLOSE_GUARD_MS) return;
+    if (onClose) onClose();
+  };
 
   useEffect(() => {
     if (headingRef.current) headingRef.current.focus();
@@ -57,7 +74,7 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60 }) => {
         {pickupLine && <Text fontSize={sz.body} mb={2}>{t('walkUp.readyPickup', { line: pickupLine })}</Text>}
       </>
     );
-    actions = <ActionButton primary onClick={onClose}>{t('walkUp.readyDone')}</ActionButton>;
+    actions = <ActionButton primary onClick={handleClose}>{t('walkUp.readyDone')}</ActionButton>;
   } else {
     body = (
       <Box w="100%" onKeyDown={(e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); submit(); } }}>
@@ -104,7 +121,7 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60 }) => {
         aria-modal="true"
         aria-labelledby={screen === 'ready' ? 'kiosk-code-heading' : undefined}
         aria-label={screen === 'ready' ? undefined : t('walkUp.codeLabel')}
-        onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
+        onKeyDown={(e) => { if (e.key === 'Escape') handleClose(); }}
         background="white"
         zIndex={3}
         boxShadow="md"
@@ -116,7 +133,7 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60 }) => {
       >
         <IconButton
           className="walkup-close"
-          onClick={onClose}
+          onClick={handleClose}
           aria-label={t('global.close')}
           icon={<CloseIcon />}
           pos="absolute"
