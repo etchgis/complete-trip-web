@@ -2,13 +2,33 @@ import { vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { ChakraProvider } from '@chakra-ui/react';
 import { MemoryRouter } from 'react-router-dom';
+import kioskDefinitions from '../models/kiosk-definitions';
 
 // Shared setup for the staff entry tests. Each call loads the kiosk page fresh
 // for an address, with the browser storage, the sign-in service and the code
 // redeem call replaced by fakes. Nothing reaches a real service.
 
+// Neutral walk-up kiosk definition added for tests so they do not depend on one
+// organization's kiosk.
+const addClinicKiosk = (defs) => {
+  defs.clinicwalkup = {
+    ...defs.topsjefferson,
+    displayName: 'Clinic lobby kiosk',
+    description: 'Test kiosk',
+    pickupDescription: 'Front door',
+    pickupAddress: '1 Test Way',
+    kioskDirections: {
+      en: 'Wait at the front door.',
+      es: 'Espere en la puerta principal.',
+    },
+    walkUpBooking: true,
+  };
+};
+addClinicKiosk(kioskDefinitions);
+
 export const TOPS = '/?mode=kiosk&kiosk=topsjefferson';
-export const IDENTITY = { deviceId: 'd1', organizationId: 'o1', locationId: 's1', label: 'Tops lobby', installId: 'i1' };
+export const CLINIC = '/?mode=kiosk&kiosk=clinicwalkup';
+export const IDENTITY = { deviceId: 'd1', organizationId: 'o1', locationId: 's1', label: 'Clinic lobby kiosk', installId: 'i1' };
 
 export const BANNED = [/trusted/i, /security code/i, /set up/i, /setup/i, /set-up/i];
 
@@ -50,6 +70,7 @@ export const mountPage = async ({
   if (largeScreen) {
     vi.doMock('../models/kiosk-definitions', async () => {
       const actual = await vi.importActual('../models/kiosk-definitions');
+      addClinicKiosk(actual.default);
       return {
         ...actual,
         getCurrentKioskConfig: () => {
@@ -58,6 +79,10 @@ export const mountPage = async ({
         },
       };
     });
+  } else {
+    // Re-register after resetModules reloads kiosk-definitions cleanly.
+    const { default: defs } = await import('../models/kiosk-definitions');
+    addClinicKiosk(defs);
   }
   if (redeem) {
     vi.doMock('../services/device/kiosk-setup', async () => ({

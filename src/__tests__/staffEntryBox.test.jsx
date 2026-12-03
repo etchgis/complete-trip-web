@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import genLocales from '../models/locales';
-import { BANNED, IDENTITY, TOPS, mountPage, resetPage, sameId, settle } from './staffEntryHarness';
+import { BANNED, CLINIC, IDENTITY, TOPS, mountPage, resetPage, sameId, settle } from './staffEntryHarness';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -197,7 +197,7 @@ describe('typing a code', () => {
 
   test.each(REFUSALS)('a %s answer shows one plain line and the box closes', async (kind) => {
     const redeem = vi.fn().mockResolvedValue({ ok: false, kind, retryAfterMs: 60000 });
-    const page = await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    const page = await mountPage({ url: `${CLINIC}&entry=staff`, redeem });
     vi.useFakeTimers();
     await typeAndSubmit('ABCD2345');
     expect(redeem).toHaveBeenCalledTimes(1);
@@ -211,7 +211,7 @@ describe('typing a code', () => {
 
   test('a call that throws is a refusal too', async () => {
     const redeem = vi.fn().mockRejectedValue(new Error('boom'));
-    await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    await mountPage({ url: `${CLINIC}&entry=staff`, redeem });
     vi.useFakeTimers();
     await typeAndSubmit('ABCD2345');
     expect(screen.getByText('That code did not work.')).toBeTruthy();
@@ -221,7 +221,7 @@ describe('typing a code', () => {
 
   test('a code that is too short is a refusal without a call', async () => {
     const redeem = vi.fn();
-    await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    await mountPage({ url: `${CLINIC}&entry=staff`, redeem });
     vi.useFakeTimers();
     await typeAndSubmit('AB');
     expect(redeem).not.toHaveBeenCalled();
@@ -230,13 +230,13 @@ describe('typing a code', () => {
 
   test('an accepted code shows Ready, the name and the pickup, and Done closes it', async () => {
     const redeem = vi.fn().mockResolvedValue({ ok: true, ...IDENTITY });
-    const page = await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    const page = await mountPage({ url: `${CLINIC}&entry=staff`, redeem });
     vi.useFakeTimers();
     await typeAndSubmit('ABCD2345');
     await advance(50);
     expect(screen.getByRole('heading', { name: 'Ready' })).toBeTruthy();
-    expect(screen.getByText('Kiosk: Tops lobby')).toBeTruthy();
-    expect(screen.getByText('Pickup: Front of the Tops store, under the Tops sign')).toBeTruthy();
+    expect(screen.getByText('Kiosk: Clinic lobby kiosk')).toBeTruthy();
+    expect(screen.getByText('Pickup: Front door')).toBeTruthy();
     BANNED.forEach((word) => expect(page.body().textContent).not.toMatch(word));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('heading', { name: 'Ready' })).toBeNull();
@@ -249,7 +249,7 @@ describe('typing a code', () => {
 
   test('a double tap on OK sends one request', async () => {
     const redeem = vi.fn(() => new Promise(() => {}));
-    await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    await mountPage({ url: `${CLINIC}&entry=staff`, redeem });
     vi.useFakeTimers();
     fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value: 'ABCD2345' } });
     const ok = screen.getByRole('button', { name: 'OK' });
@@ -262,7 +262,7 @@ describe('typing a code', () => {
   test('closing during the request still saves an accepted code', async () => {
     let answer;
     const redeem = vi.fn(() => new Promise((r) => { answer = r; }));
-    const page = await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    const page = await mountPage({ url: `${CLINIC}&entry=staff`, redeem });
     fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value: 'ABCD2345' } });
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
     await settle();
@@ -281,7 +281,7 @@ describe('typing a code', () => {
       return { ...actual, warmKioskToken: (...a) => { if (explode) { explode = false; throw new Error('warm'); } return actual.warmKioskToken(...a); } };
     });
     const redeem = vi.fn().mockResolvedValue({ ok: true, ...IDENTITY });
-    const page = await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    const page = await mountPage({ url: `${CLINIC}&entry=staff`, redeem });
     explode = true;
     fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value: 'ABCD2345' } });
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
@@ -294,7 +294,7 @@ describe('typing a code', () => {
 
   test('the Ready screen stays for staff to read and closes by itself only after 60 seconds', async () => {
     const redeem = vi.fn().mockResolvedValue({ ok: true, ...IDENTITY });
-    await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    await mountPage({ url: `${CLINIC}&entry=staff`, redeem });
     vi.useFakeTimers();
     await typeAndSubmit('ABCD2345');
     await advance(50);
@@ -308,14 +308,14 @@ describe('typing a code', () => {
   });
 
   test('the code screen has an accessible name and Escape closes the box', async () => {
-    await mountPage({ url: `${TOPS}&entry=staff` });
+    await mountPage({ url: `${CLINIC}&entry=staff` });
     expect(screen.getByRole('dialog', { name: 'Code' })).toBeTruthy();
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Code' }), { key: 'Escape' });
     expect(codeBoxOpen()).toBe(false);
   });
 
   test('the close control closes the box', async () => {
-    await mountPage({ url: `${TOPS}&entry=staff` });
+    await mountPage({ url: `${CLINIC}&entry=staff` });
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     expect(codeBoxOpen()).toBe(false);
   });
