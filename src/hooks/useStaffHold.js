@@ -16,52 +16,75 @@ export const STAFF_HOLD_STYLE = {
   marginTop: '-14px',
 };
 
+const eventPointerId = (e) => e?.pointerId ?? e?.nativeEvent?.pointerId;
+
+const samePointer = (active, e) => {
+  const id = eventPointerId(e);
+  return active == null || id == null || id === active;
+};
+
 /**
- * Pointer handlers that call onHold after the pointer stays down on the element
+ * Pointer handlers that call onHold after one pointer stays down on the element
  * for 5 seconds. Releasing, leaving, canceling or moving past 24 px cancels it.
- * With no onHold the handlers are empty, so the element does nothing.
+ * Events from any other pointer are ignored. With no onHold the handlers are empty.
  */
 export const useStaffHold = (onHold, guard = null) => {
   const timer = useRef(null);
   const origin = useRef(null);
+  const pointerId = useRef(undefined);
   const latest = useRef(onHold);
   latest.current = onHold;
 
-  const cancel = useCallback(() => {
+  const clear = useCallback(() => {
     clearTimeout(timer.current);
     timer.current = null;
     origin.current = null;
+    pointerId.current = undefined;
   }, []);
 
   const start = useCallback((e) => {
-    cancel();
-    if (guard) guard.current = { down: true, downAt: Date.now(), lastUpAt: guard.current?.lastUpAt ?? 0 };
+    if (timer.current) return;
+    const id = eventPointerId(e);
+    pointerId.current = id;
+    if (guard) {
+      guard.current = {
+        down: true,
+        downAt: Date.now(),
+        lastUpAt: guard.current?.lastUpAt ?? 0,
+        pointerId: id,
+      };
+    }
     origin.current = { x: e?.clientX ?? 0, y: e?.clientY ?? 0 };
     timer.current = setTimeout(() => {
-      timer.current = null;
-      origin.current = null;
+      clear();
       if (latest.current) latest.current();
     }, STAFF_HOLD_MS);
-  }, [cancel]);
+  }, [clear, guard]);
 
   const move = useCallback((e) => {
     if (!timer.current || !origin.current) return;
+    if (!samePointer(pointerId.current, e)) return;
     const dx = (e?.clientX ?? origin.current.x) - origin.current.x;
     const dy = (e?.clientY ?? origin.current.y) - origin.current.y;
     if (dx * dx + dy * dy > STAFF_HOLD_MOVE_PX * STAFF_HOLD_MOVE_PX) {
-      cancel();
+      clear();
     }
-  }, [cancel]);
+  }, [clear]);
 
-  useEffect(() => cancel, [cancel]);
+  const end = useCallback((e) => {
+    if (!timer.current || !samePointer(pointerId.current, e)) return;
+    clear();
+  }, [clear]);
 
-  // Note when the finger that is holding the name lifts, so the code box can ignore the
-  // tap sent on lifting. Only a lift that ends a hold counts: any other tap is left alone.
+  useEffect(() => clear, [clear]);
+
+  // Note when the holding pointer lifts, so the code box can ignore the tap
+  // sent on lifting. Events from any other pointer are ignored.
   useEffect(() => {
     if (!onHold || !guard || typeof document === 'undefined') return undefined;
-    const lifted = () => {
-      if (!guard.current?.down) return;
-      guard.current = { ...guard.current, down: false, lastUpAt: Date.now() };
+    const lifted = (e) => {
+      if (!guard.current?.down || !samePointer(guard.current.pointerId, e)) return;
+      guard.current = { ...guard.current, down: false, lastUpAt: Date.now(), pointerId: undefined };
     };
     document.addEventListener('pointerup', lifted, true);
     document.addEventListener('pointercancel', lifted, true);
@@ -76,13 +99,13 @@ export const useStaffHold = (onHold, guard = null) => {
       ? {
           onPointerDown: start,
           onPointerMove: move,
-          onPointerUp: cancel,
-          onPointerLeave: cancel,
-          onPointerCancel: cancel,
+          onPointerUp: end,
+          onPointerLeave: end,
+          onPointerCancel: end,
           onContextMenu: (e) => e.preventDefault(),
           'data-staff-hold': 'true',
         }
       : {}),
-    [Boolean(onHold), start, move, cancel] // eslint-disable-line react-hooks/exhaustive-deps
+    [Boolean(onHold), start, move, end] // eslint-disable-line react-hooks/exhaustive-deps
   );
 };

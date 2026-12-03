@@ -27,10 +27,10 @@ const cssRuleHas = (el, pattern) => {
 const touchActionOf = (el) => (cssRuleHas(el, 'touch-action:\\s*none') ? 'none' : 'other');
 const advance = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const holdTarget = (page) => page.body().querySelector('[data-staff-hold]');
-const lift = (target) => fireEvent(target, pointerEvent('pointerup', { pointerType: 'touch', clientX: 100, clientY: 20 }));
-const openByHold = async (page, pointerType = 'touch') => {
+const lift = (target, pointerId) => fireEvent(target, pointerEvent('pointerup', { pointerType: 'touch', clientX: 100, clientY: 20, pointerId }));
+const openByHold = async (page, pointerType = 'touch', pointerId) => {
   const target = holdTarget(page);
-  fireEvent(target, pointerEvent('pointerdown', { pointerType, clientX: 100, clientY: 20 }));
+  fireEvent(target, pointerEvent('pointerdown', { pointerType, clientX: 100, clientY: 20, pointerId }));
   await advance(5000);
   return target;
 };
@@ -120,6 +120,31 @@ describe('hold the location name', () => {
     fireEvent(target, pointerEvent('pointermove', { pointerType, clientX: 130, clientY: 20 }));
     await advance(4000);
     expect(codeBoxOpen()).toBe(false);
+  });
+
+  test('a second finger down does not restart the timer', async () => {
+    const page = await mountPage({ url: TOPS });
+    vi.useFakeTimers();
+    const target = holdTarget(page);
+    fireEvent(target, pointerEvent('pointerdown', { pointerType: 'touch', clientX: 100, clientY: 20, pointerId: 1 }));
+    await advance(3000);
+    fireEvent(target, pointerEvent('pointerdown', { pointerType: 'touch', clientX: 100, clientY: 20, pointerId: 2 }));
+    await advance(1999);
+    expect(codeBoxOpen()).toBe(false);
+    await advance(1);
+    expect(codeBoxOpen()).toBe(true);
+  });
+
+  test('a second finger moving or lifting during the hold does not cancel it', async () => {
+    const page = await mountPage({ url: TOPS });
+    vi.useFakeTimers();
+    const target = holdTarget(page);
+    fireEvent(target, pointerEvent('pointerdown', { pointerType: 'touch', clientX: 100, clientY: 20, pointerId: 1 }));
+    await advance(2000);
+    fireEvent(target, pointerEvent('pointermove', { pointerType: 'touch', clientX: 160, clientY: 20, pointerId: 2 }));
+    lift(target, 2);
+    await advance(3000);
+    expect(codeBoxOpen()).toBe(true);
   });
 });
 
@@ -338,6 +363,74 @@ describe('early close guard after the box opens', () => {
     await advance(2999);
     expect(codeBoxOpen()).toBe(true);
     await advance(1);
+    expect(codeBoxOpen()).toBe(false);
+  });
+
+  test('a second finger lifting does not stamp the guard so Close stays blocked until the first lifts', async () => {
+    const page = await mountPage({ url: TOPS });
+    vi.useFakeTimers();
+    const target = await openByHold(page, 'touch', 1);
+    const closeBtn = within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' });
+
+    lift(closeBtn, 2);
+    await advance(1000);
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(true);
+
+    lift(target, 1);
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(true);
+
+    await advance(700);
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(true);
+
+    await advance(100);
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(false);
+  });
+
+  test('pointercancel for the holding pointer ends the block after 800 ms', async () => {
+    const page = await mountPage({ url: TOPS });
+    vi.useFakeTimers();
+    const target = await openByHold(page, 'touch', 1);
+    await advance(2000);
+    const closeBtn = within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' });
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(true);
+
+    fireEvent(target, pointerEvent('pointercancel', { pointerType: 'touch', clientX: 100, clientY: 20, pointerId: 1 }));
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(true);
+
+    await advance(700);
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(true);
+
+    await advance(100);
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(false);
+  });
+
+  test('pointercancel from another pointer is ignored', async () => {
+    const page = await mountPage({ url: TOPS });
+    vi.useFakeTimers();
+    const target = holdTarget(page);
+    fireEvent(target, pointerEvent('pointerdown', { pointerType: 'touch', clientX: 100, clientY: 20, pointerId: 1 }));
+    await advance(2000);
+    fireEvent(target, pointerEvent('pointercancel', { pointerType: 'touch', clientX: 100, clientY: 20, pointerId: 2 }));
+    await advance(3000);
+    expect(codeBoxOpen()).toBe(true);
+
+    fireEvent(target, pointerEvent('pointercancel', { pointerType: 'touch', clientX: 100, clientY: 20, pointerId: 2 }));
+    await advance(1000);
+    const closeBtn = within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' });
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(true);
+
+    lift(target, 1);
+    await advance(800);
+    fireEvent.click(closeBtn);
     expect(codeBoxOpen()).toBe(false);
   });
 });

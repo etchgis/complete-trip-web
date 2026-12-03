@@ -115,10 +115,11 @@ export const mountPage = async ({
 
 export const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 
-// jsdom lacks PointerEvent, so build a MouseEvent carrying clientX, clientY and pointerType.
-export const pointerEvent = (type, { pointerType = 'mouse', clientX = 0, clientY = 0 } = {}) => {
+// jsdom lacks PointerEvent, so build a MouseEvent with clientX, clientY, pointerType and optional pointerId.
+export const pointerEvent = (type, { pointerType = 'mouse', clientX = 0, clientY = 0, pointerId } = {}) => {
   const ev = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY });
   Object.defineProperty(ev, 'pointerType', { value: pointerType });
+  if (pointerId !== undefined) Object.defineProperty(ev, 'pointerId', { value: pointerId });
   return ev;
 };
 
