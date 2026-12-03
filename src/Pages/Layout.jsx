@@ -13,7 +13,7 @@ import Navbar from '../components/Navbar';
 import ResponsiveSidebar from '../components/Sidebar';
 import Wizard from '../components/Wizard';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../context/RootStore';
 import useTranslation from '../models/useTranslation';
 import config from '../config';
@@ -125,7 +125,8 @@ const Layout = observer(({ showMap, isHome, children, verify }) => {
   // Everywhere else no handler is attached and the box is never mounted.
   const staffEntryOn = ux === 'kiosk' && staffEntryAvailable(kioskConfig);
   const [staffOpen, setStaffOpen] = useState(() => staffEntryOn && staffEntryRequested());
-  const staffHold = useStaffHold(staffEntryOn ? () => setStaffOpen(true) : null);
+  const holdGuard = useRef(null);
+  const staffHold = useStaffHold(staffEntryOn ? () => setStaffOpen(true) : null, holdGuard);
   // The address parameter opens the box once, then is removed so a reload,
   // a browser restart or the back button does not open it for a visitor.
   useEffect(() => {
@@ -276,7 +277,7 @@ const Layout = observer(({ showMap, isHome, children, verify }) => {
 
         {/* STAFF CODE BOX */}
         {staffEntryOn && (
-          <KioskSetupScreen isOpen={staffOpen} onClose={() => setStaffOpen(false)} headerHeight={headerHeight} />
+          <KioskSetupScreen isOpen={staffOpen} onClose={() => setStaffOpen(false)} headerHeight={headerHeight} holdGuard={holdGuard} />
         )}
 
         {/* LOADER */}

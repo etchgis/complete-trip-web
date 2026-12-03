@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { Box, Button, Flex, Heading, IconButton, Input, Text, FormLabel } from '@chakra-ui/react';
 import { CloseIcon, WarningIcon } from '@chakra-ui/icons';
 import { observer } from 'mobx-react-lite';
-import { staffPointer } from '../../hooks/useStaffHold';
 import useTranslation from '../../models/useTranslation';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import { isTabletKiosk } from '../../models/kiosk-layout';
@@ -36,7 +35,7 @@ const CLOSE_GUARD_MS = 800;
  * The staff code box: one field for the code, then a short ready screen. A
  * refused code shows one plain line and the box closes by itself.
  */
-const KioskSetupDialog = observer(({ onClose, headerHeight = 60 }) => {
+const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = null }) => {
   useVisualViewport(true);
   const { t } = useTranslation();
   const { screen, identity, code, setCode, submit, working, refused } = useKioskSetup({ onClose: onClose });
@@ -49,8 +48,9 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60 }) => {
 
   const handleClose = () => {
     // A pointer that never reports being lifted must not lock the box shut, so it only counts for 20 s.
-    if (openedAt.current === null || (staffPointer.down && Date.now() - staffPointer.downAt < 20000)) return;
-    if (Date.now() - Math.max(openedAt.current, staffPointer.lastUpAt) < CLOSE_GUARD_MS) return;
+    const hold = holdGuard?.current;
+    if (openedAt.current === null || (hold?.down && Date.now() - hold.downAt < 20000)) return;
+    if (Date.now() - Math.max(openedAt.current, hold?.lastUpAt ?? 0) < CLOSE_GUARD_MS) return;
     if (onClose) onClose();
   };
 

@@ -230,7 +230,7 @@ describe('the hold target on a tablet', () => {
     const page = await mountPage({ url: TOPS });
     const target = holdTarget(page);
     expect(cssRuleHas(target, 'padding:\\s*14px')).toBe(true);
-    expect(cssRuleHas(target, 'margin:\\s*-14px')).toBe(true);
+    expect(cssRuleHas(target, 'margin-left:\\s*-14px')).toBe(true);
   });
 });
 
@@ -268,6 +268,18 @@ describe('early close guard after the box opens', () => {
     fireEvent.click(closeBtn);
     expect(codeBoxOpen()).toBe(true);
     await advance(800);
+    fireEvent.click(closeBtn);
+    expect(codeBoxOpen()).toBe(false);
+  });
+
+  test('an ordinary tap on the close button right after another tap closes the box at once', async () => {
+    const page = await mountPage({ url: `${TOPS}&entry=staff` });
+    vi.useFakeTimers();
+    await advance(2000);
+    expect(codeBoxOpen()).toBe(true);
+    const closeBtn = within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' });
+    fireEvent(closeBtn, pointerEvent('pointerdown', { pointerType: 'touch', clientX: 5, clientY: 5 }));
+    fireEvent(closeBtn, pointerEvent('pointerup', { pointerType: 'touch', clientX: 5, clientY: 5 }));
     fireEvent.click(closeBtn);
     expect(codeBoxOpen()).toBe(false);
   });
