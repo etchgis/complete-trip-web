@@ -10,7 +10,7 @@ import {
   subscribeKioskIdentity,
 } from '../../services/device/kiosk-identity';
 import { forgetHeldKioskToken, warmKioskToken } from '../../services/device/kiosk-token';
-import { cleanViewport, filterCodeInput, redeemKioskCode } from '../../services/device/kiosk-setup';
+import { cleanViewport, filterCodeInput, isCompleteCode, redeemKioskCode } from '../../services/device/kiosk-setup';
 
 // How long the refusal line stays up before the box closes.
 export const REFUSED_SHOW_MS = 3000;
@@ -40,6 +40,7 @@ export const useKioskSetup = ({ onClose } = {}) => {
   const [code, setCodeValue] = useState('');
   const [working, setWorking] = useState(false);
   const [refused, setRefused] = useState(false);
+  const [tooMany, setTooMany] = useState(false);
   const [accepted, setAccepted] = useState(null);
   const closeTimer = useRef(null);
   const alive = useRef(true);
@@ -55,9 +56,11 @@ export const useKioskSetup = ({ onClose } = {}) => {
     };
   }, []);
 
-  const refuse = () => {
+  const refuse = (kind) => {
     if (!alive.current) return;
     setWorking(false);
+    // Too many wrong tries has its own line, so the person knows to wait.
+    setTooMany(kind === 'tooMany' || kind === 'paused');
     setRefused(true);
     clearTimeout(closeTimer.current);
     closeTimer.current = setTimeout(() => { if (onCloseRef.current) onCloseRef.current(); }, REFUSED_SHOW_MS);
@@ -86,7 +89,7 @@ export const useKioskSetup = ({ onClose } = {}) => {
     }
     busy.current = false;
     if (!result.ok) {
-      refuse();
+      refuse(result.kind);
       return;
     }
     let saved;
@@ -130,7 +133,7 @@ export const useKioskSetup = ({ onClose } = {}) => {
 
   const submit = () => {
     if (busy.current || refused || accepted) return;
-    if (code.length !== 8 || identityState.readFailed) {
+    if (!isCompleteCode(code) || identityState.readFailed) {
       refuse();
       return;
     }
@@ -147,5 +150,6 @@ export const useKioskSetup = ({ onClose } = {}) => {
     submit,
     working,
     refused,
+    tooMany,
   };
 };

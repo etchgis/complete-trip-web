@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Box, Button, Flex, Heading, IconButton, Input, Text, FormLabel } from '@chakra-ui/react';
 import { CloseIcon, WarningIcon } from '@chakra-ui/icons';
 import { observer } from 'mobx-react-lite';
@@ -38,7 +38,9 @@ const CLOSE_GUARD_MS = 800;
 const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = null }) => {
   useVisualViewport(true);
   const { t } = useTranslation();
-  const { screen, identity, code, setCode, submit, working, refused } = useKioskSetup({ onClose: onClose });
+  const { screen, identity, code, setCode, submit, working, refused, tooMany } = useKioskSetup({ onClose: onClose });
+  // Six-digit codes use the number pad. An older code has letters, so staff can switch the keys.
+  const [letters, setLetters] = useState(false);
   const headingRef = useRef(null);
   const openedAt = useRef(null);
 
@@ -87,18 +89,24 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = nul
           autoFocus
           autoComplete="off"
           autoCapitalize="characters"
+          pattern={letters ? undefined : '[0-9]*'}
           autoCorrect="off"
           spellCheck={false}
-          inputMode="text"
+          inputMode={letters ? 'text' : 'numeric'}
           fontSize={sz.input}
           h={sz.inputH}
           letterSpacing="0.15em"
         />
+        {!letters && !refused && (
+          <Button type="button" variant="link" mt={2} onClick={() => setLetters(true)} fontSize={sz.label}>
+            {t('walkUp.codeLetters')}
+          </Button>
+        )}
         <Box role="alert" aria-live="assertive" mt={3}>
           {refused && (
             <Text color="red.600" fontSize={sz.error} fontWeight="bold">
               <WarningIcon mr={2} aria-label={t('walkUp.error')} />
-              {t('walkUp.codeRefused')}
+              {tooMany ? t('walkUp.codeTooMany') : t('walkUp.codeRefused')}
             </Text>
           )}
         </Box>

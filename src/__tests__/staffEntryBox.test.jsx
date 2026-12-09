@@ -343,7 +343,7 @@ describe('early close guard after the box opens', () => {
 });
 
 describe('typing a code', () => {
-  const REFUSALS = ['invalid', 'used', 'expired', 'canceled', 'tooMany', 'paused', 'network'];
+  const REFUSALS = ['invalid', 'used', 'expired', 'canceled', 'network'];
   const typeAndSubmit = async (value) => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value } });
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
@@ -362,6 +362,40 @@ describe('typing a code', () => {
     expect(codeBoxOpen()).toBe(false);
     expect(screen.queryByText('That code did not work.')).toBeNull();
     expect(page.records.has('identity')).toBe(false);
+  });
+
+  test.each(['tooMany', 'paused'])('a %s answer says to wait and the box closes', async (kind) => {
+    const redeem = vi.fn().mockResolvedValue({ ok: false, kind, retryAfterMs: 60000 });
+    const page = await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    vi.useFakeTimers();
+    await typeAndSubmit('123 456');
+    expect(redeem).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Too many wrong codes. Wait a few minutes, then try again.')).toBeTruthy();
+    BANNED.forEach((word) => expect(page.body().textContent).not.toMatch(word));
+    await advance(5000);
+    expect(codeBoxOpen()).toBe(false);
+  });
+
+  test('six digits are typed on a number pad, shown as 123 456, and sent', async () => {
+    const redeem = vi.fn().mockResolvedValue({ ok: true, ...IDENTITY });
+    await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    vi.useFakeTimers();
+    const field = screen.getByRole('textbox', { name: 'Code' });
+    expect(field.getAttribute('inputmode')).toBe('numeric');
+    await typeAndSubmit('1234-56');
+    expect(field.value).toBe('123 456');
+    expect(redeem).toHaveBeenCalledTimes(1);
+    expect(redeem.mock.calls[0][0].code).toBe('123456');
+  });
+
+  test('a code with letters is still accepted after switching the keys', async () => {
+    const redeem = vi.fn().mockResolvedValue({ ok: true, ...IDENTITY });
+    await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'My code has letters' }));
+    expect(screen.getByRole('textbox', { name: 'Code' }).getAttribute('inputmode')).toBe('text');
+    await typeAndSubmit('ABCD2345');
+    expect(redeem.mock.calls[0][0].code).toBe('ABCD2345');
   });
 
   test('a call that throws is a refusal too', async () => {
@@ -508,7 +542,7 @@ describe('a removed or unreachable kiosk', () => {
 });
 
 describe('the words in the code box', () => {
-  const keys = ['appText', 'codeLabel', 'codeOk', 'codeRefused', 'readyTitle', 'readyKiosk', 'readyPickup', 'readyDone'];
+  const keys = ['appText', 'codeLabel', 'codeOk', 'codeRefused', 'codeTooMany', 'codeLetters', 'readyTitle', 'readyKiosk', 'readyPickup', 'readyDone'];
   const copy = genLocales().walkUp;
 
   test.each(['en', 'es'])('%s has every key and no banned word', (lang) => {

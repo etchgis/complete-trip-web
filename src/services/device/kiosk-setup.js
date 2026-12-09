@@ -1,20 +1,38 @@
 import config from '../../config';
 
-// The code has 8 characters from this list. It leaves out 0, O, 1, I and L.
+// A new code is 6 digits. An older code, good for up to a day after it was made,
+// has 8 characters from this list, which leaves out 0, O, 1, I and L.
 export const ALLOWED_CODE_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const CODE_LENGTH = 8;
+const SHORT_CODE_LENGTH = 6;
 
-/** What the field keeps while a person types: allowed characters only, at most 8. */
-export const filterCodeInput = (value) =>
-  String(value || '')
-    .toUpperCase()
+/** Digits only: a six-digit code, as far as it has been typed. Anything with a letter is an older code. */
+const isDigits = (code) => /^\d*$/.test(code);
+
+/** True when the code is complete: 6 digits, or an older 8-character code. */
+export const isCompleteCode = (code) => (isDigits(code) ? code.length === SHORT_CODE_LENGTH || code.length === CODE_LENGTH : code.length === CODE_LENGTH);
+
+/**
+ * What the field keeps while a person types. Digits only stay digits, 0 to 9. If a
+ * letter is typed it is an older code, so only the allowed characters stay. At most 8.
+ */
+export const filterCodeInput = (value) => {
+  const upper = String(value || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  if (isDigits(upper)) return upper.slice(0, CODE_LENGTH);
+  return upper
     .split('')
     .filter((c) => ALLOWED_CODE_CHARS.includes(c))
     .slice(0, CODE_LENGTH)
     .join('');
+};
 
-/** Shows the code as XXXX-XXXX. */
-export const formatCode = (code) => (code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4)}` : code);
+/** Shows six digits as 123 456 and an older code as XXXX-XXXX. */
+export const formatCode = (code) => {
+  if (isDigits(code) && code.length <= SHORT_CODE_LENGTH) {
+    return code.length > 3 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
+  }
+  return code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+};
 
 /** The form the sign-in service wants: uppercase, no spaces and no dashes. */
 export const normalizeCode = (value) => String(value || '').toUpperCase().replace(/[\s-]/g, '');

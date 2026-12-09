@@ -6,6 +6,7 @@ import {
   ALLOWED_CODE_CHARS,
   filterCodeInput,
   formatCode,
+  isCompleteCode,
   getKioskPickupLine,
   normalizeCode,
   cleanViewport,
@@ -52,9 +53,34 @@ describe('code input', () => {
     expect(formatCode('ABCDEFGH')).toBe('ABCD-EFGH');
   });
 
+  test('digits stay digits, including 0 and 1, and stop at 8', () => {
+    expect(filterCodeInput('123 456')).toBe('123456');
+    expect(filterCodeInput('012-345')).toBe('012345');
+    expect(filterCodeInput('123456789')).toBe('12345678');
+  });
+
+  test('six digits show as 123 456 and an older code as XXXX-XXXX', () => {
+    expect(formatCode('12')).toBe('12');
+    expect(formatCode('1234')).toBe('123 4');
+    expect(formatCode('123456')).toBe('123 456');
+    expect(formatCode('1234567')).toBe('1234-567');
+    expect(formatCode('23456789')).toBe('2345-6789');
+  });
+
+  test('a complete code is six digits or an older eight-character code', () => {
+    expect(isCompleteCode('123456')).toBe(true);
+    expect(isCompleteCode('12345')).toBe(false);
+    expect(isCompleteCode('1234567')).toBe(false);
+    expect(isCompleteCode('ABCD2345')).toBe(true);
+    expect(isCompleteCode('ABCD23')).toBe(false);
+    expect(isCompleteCode('23456789')).toBe(true);
+  });
+
   test('the sent code is uppercase with spaces and dashes removed', () => {
     expect(normalizeCode('abcd efgh')).toBe('ABCDEFGH');
     expect(normalizeCode(' ab-cd  ef-gh ')).toBe('ABCDEFGH');
+    expect(normalizeCode('123 456')).toBe('123456');
+    expect(normalizeCode('123-456')).toBe('123456');
   });
 });
 
