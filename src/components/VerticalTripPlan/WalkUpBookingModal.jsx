@@ -907,7 +907,7 @@ const WalkUpBookingModal = observer(({
   const kioskConfig = getCurrentKioskConfig();
   const helpPhone = config.CALL_CENTER_PHONE;
   const destination = trip?.request?.destination;
-  const placeText = [kioskConfig?.displayName, getKioskPickupLine(kioskConfig)].filter(Boolean).join(', ');
+  const placeText = [kioskConfig?.displayName, getKioskPickupLine(kioskConfig, ui?.language)].filter(Boolean).join(', ');
 
   const sz = getSizes();
   const bannerHeight = isWalkUpDemoActive() ? DEMO_BANNER_HEIGHT : 0;
@@ -964,7 +964,8 @@ const WalkUpBookingModal = observer(({
   };
 
   const heading = (
-    <Heading as="h2" id="walkup-heading" size="lg" fontSize={sz.heading} lineHeight={sz.big ? 1.15 : undefined} ref={headingRef} tabIndex={-1} mb={sz.big ? 6 : 3} sx={{ '&:focus, &:focus-visible': { outline: 'none !important', boxShadow: 'none !important' } }}>
+    // On the tablet the content is nearly as wide as the screen, so the title keeps clear of the close button and wraps.
+    <Heading as="h2" id="walkup-heading" size="lg" fontSize={sz.heading} lineHeight={sz.big ? 1.15 : undefined} pr={sz.big && isTabletKiosk ? '80px' : undefined} ref={headingRef} tabIndex={-1} mb={sz.big ? 6 : 3} sx={{ '&:focus, &:focus-visible': { outline: 'none !important', boxShadow: 'none !important' } }}>
       {titles[step]}
     </Heading>
   );

@@ -21,7 +21,9 @@ export const normalizeCode = (value) => String(value || '').toUpperCase().replac
 
 // Today the pickup line comes from the kiosk definition. This is the one place
 // to change when the line comes from the server.
-export const getKioskPickupLine = (kioskConfig) => kioskConfig?.pickupDescription || '';
+export const getKioskPickupLine = (kioskConfig, language = 'en') => (
+  (language === 'es' && kioskConfig?.pickupDescriptionEs) || kioskConfig?.pickupDescription || ''
+);
 
 /**
  * The viewport the sign-in service accepts: whole width and height from 1 to
