@@ -4,8 +4,9 @@ import { CloseIcon, WarningIcon } from '@chakra-ui/icons';
 import { observer } from 'mobx-react-lite';
 import useTranslation from '../../models/useTranslation';
 import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
-import { isTabletKiosk } from '../../models/kiosk-layout';
-import { formatCode, getKioskPickupLine } from '../../services/device/kiosk-setup';
+import { isTabletKiosk, kioskHasOwnKeyboard } from '../../models/kiosk-layout';
+import { useStore } from '../../context/RootStore';
+import { filterCodeInput, formatCode, getKioskPickupLine } from '../../services/device/kiosk-setup';
 import { getSizes, useVisualViewport, WalkUpLayoutStyles } from './walkUpLayout';
 import { useKioskSetup } from './useKioskSetup';
 
@@ -31,6 +32,9 @@ const ActionButton = ({ primary, ...props }) => {
 // and for a moment after it lifts, so the tap sent on lifting cannot close the box.
 const CLOSE_GUARD_MS = 800;
 
+// The name the on-screen keyboard stores the code under.
+const CODE_KEYBOARD_NAME = 'kioskSetupCode';
+
 /**
  * The staff code box: one field for the code, then a short ready screen. A
  * refused code shows one plain line and the box closes by itself.
@@ -41,6 +45,32 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = nul
   const { screen, identity, code, setCode, submit, working, refused } = useKioskSetup({ onClose: onClose });
   const headingRef = useRef(null);
   const openedAt = useRef(null);
+
+  // A kiosk with no keyboard of its own types through the on-screen keyboard,
+  // which writes into the store, so point it at the code and copy the value here.
+  const { ux, setKeyboardActiveInput, setKeyboardInputValue, getKeyboardInputValue, onScreenKeyboardInput } = useStore().uiStore;
+  const usesKeyboardStore = ux === 'kiosk' && !kioskHasOwnKeyboard;
+
+  useEffect(() => {
+    if (!usesKeyboardStore) return undefined;
+    setKeyboardActiveInput(CODE_KEYBOARD_NAME);
+    setKeyboardInputValue('');
+    return () => {
+      setKeyboardInputValue('');
+      setKeyboardActiveInput('transitSearch');
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usesKeyboardStore]);
+
+  useEffect(() => {
+    if (!usesKeyboardStore || screen !== 'code') return;
+    const typed = getKeyboardInputValue(CODE_KEYBOARD_NAME) || '';
+    setCode(typed);
+    // The keyboard can type characters a code never has; keep only the good ones in the store too.
+    const kept = filterCodeInput(typed);
+    if (kept !== typed) setKeyboardInputValue(kept);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onScreenKeyboardInput, usesKeyboardStore]);
 
   useEffect(() => {
     openedAt.current = Date.now();

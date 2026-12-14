@@ -123,12 +123,12 @@ const mountWithIndexedDbSpy = async (url, { ux = 'kiosk', walkup = 'true' } = {}
 };
 
 test('a PIN kiosk page never opens the kiosk identity database', async () => {
-  const open = await mountWithIndexedDbSpy('/?mode=kiosk&kiosk=summerbest');
+  const open = await mountWithIndexedDbSpy('/?mode=kiosk&kiosk=notakiosk');
   expect(open).not.toHaveBeenCalled();
 });
 
-test('a kiosk page with no id never opens the kiosk identity database', async () => {
-  const open = await mountWithIndexedDbSpy('/?mode=kiosk');
+test('Summer-Best with the build switch off never opens the kiosk identity database', async () => {
+  const open = await mountWithIndexedDbSpy('/?mode=kiosk&kiosk=summerbest', { walkup: 'false' });
   expect(open).not.toHaveBeenCalled();
 });
 

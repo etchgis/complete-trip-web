@@ -10,9 +10,6 @@ afterEach(() => {
 });
 
 const OTHERS = {
-  bgmclobby: '/?mode=kiosk&kiosk=bgmclobby',
-  summerbest: '/?mode=kiosk&kiosk=summerbest',
-  'no id': '/?mode=kiosk',
   'unknown id': '/?mode=kiosk&kiosk=notakiosk',
 };
 

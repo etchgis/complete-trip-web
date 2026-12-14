@@ -20,10 +20,10 @@ describe('isWalkUpAvailable', () => {
     expect(isWalkUpAvailable(walkUpKiosk)).toBe(false);
   });
 
-  test('only the Tops site has the site switch', () => {
+  test('the Tops, Buffalo General and Summer-Best sites have the site switch', () => {
     expect(kioskDefinitions.topsjefferson.walkUpBooking).toBe(true);
-    expect(kioskDefinitions.bgmclobby.walkUpBooking).toBeUndefined();
-    expect(kioskDefinitions.summerbest.walkUpBooking).toBeUndefined();
+    expect(kioskDefinitions.bgmclobby.walkUpBooking).toBe(true);
+    expect(kioskDefinitions.summerbest.walkUpBooking).toBe(true);
   });
 
   test('the build, the site and a kiosk identity are all needed, and the browser credential is not enough', () => {
@@ -31,7 +31,7 @@ describe('isWalkUpAvailable', () => {
     expect(isWalkUpAvailable(walkUpKiosk, on)).toBe(true);
     expect(isWalkUpAvailable(walkUpKiosk, { ...on, enabledInBuild: false })).toBe(false);
     expect(isWalkUpAvailable(walkUpKiosk, { ...on, identity: false, credential: 'device-credential' })).toBe(false);
-    expect(isWalkUpAvailable(kioskDefinitions.summerbest, on)).toBe(false);
+    expect(isWalkUpAvailable(kioskDefinitions.summerbest, { ...on, identity: false })).toBe(false);
   });
 
   test('the demo turns it on for any kiosk', () => {

@@ -12,9 +12,6 @@ vi.mock('../components/VerticalTripPlan/TripPlanMap', () => ({ TripPlanMap: () =
 vi.mock('../components/VerticalTripPlan/TripPlanSchedule', () => ({ TripPlanSchedule: () => null }));
 
 const ADDRESSES = [
-  '/?mode=kiosk&kiosk=bgmclobby',
-  '/?mode=kiosk&kiosk=summerbest',
-  '/?mode=kiosk',
   '/?mode=kiosk&kiosk=notakiosk',
 ];
 
@@ -101,7 +98,7 @@ describe('where Summon Shuttle goes', () => {
   test('is always the PIN form for a kiosk that does not offer walk-up booking', async () => {
     const { default: definitions } = await import('../models/kiosk-definitions');
     const { summonDestination, isWalkUpAvailable } = await import('../models/kiosk-walkup');
-    const configs = [definitions.bgmclobby, definitions.summerbest, null, undefined, {}, { walkUpBooking: false }];
+    const configs = [null, undefined, {}, { walkUpBooking: false }];
     for (const config of configs) {
       for (const identity of [true, false]) {
         const flags = { enabledInBuild: true, demo: false, identity };
@@ -109,8 +106,6 @@ describe('where Summon Shuttle goes', () => {
         expect(isWalkUpAvailable(config, flags)).toBe(false);
       }
     }
-    expect(definitions.bgmclobby.walkUpBooking).toBeUndefined();
-    expect(definitions.summerbest.walkUpBooking).toBeUndefined();
     expect(summonDestination(definitions.topsjefferson, { enabledInBuild: true, demo: false, identity: false })).toBe('pin');
     expect(summonDestination(definitions.topsjefferson, { enabledInBuild: true, demo: false, identity: true })).toBe('walkup');
   });

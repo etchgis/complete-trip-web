@@ -11,9 +11,6 @@ afterEach(() => resetPage(cleanup));
 
 const ADDRESSES = {
   tops: '/?mode=kiosk&kiosk=topsjefferson',
-  bgmclobby: '/?mode=kiosk&kiosk=bgmclobby',
-  summerbest: '/?mode=kiosk&kiosk=summerbest',
-  'no id': '/?mode=kiosk',
   'unknown id': '/?mode=kiosk&kiosk=notakiosk',
 };
 const STATES = {
