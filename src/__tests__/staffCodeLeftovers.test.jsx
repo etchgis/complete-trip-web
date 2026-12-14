@@ -61,7 +61,7 @@ const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeou
 test.each([
   ['bgmclobby', 'en', 'Pickup: NFTA paratransit stop at the High Street entrance'],
   ['bgmclobby', 'es', 'Recogida: Parada de paratránsito de NFTA en la entrada de High Street'],
-  ['summerbest', 'es', 'Recogida: Entrada principal de Summer-Best Station'],
+  ['summerbest', 'es', 'Recogida: Entrada principal de la estación Summer-Best'],
 ])('the Ready screen on %s in %s shows the pickup line for that language', async (kiosk, language, expected) => {
   const uiStore = await mountBox(kiosk, { language, redeem: async () => ({ ok: true, ...IDENTITY }) });
   await act(async () => { uiStore.setKeyboardInputValue('ABCD2345'); });

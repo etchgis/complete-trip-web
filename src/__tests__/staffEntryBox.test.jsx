@@ -321,7 +321,7 @@ describe('early close guard after the box opens', () => {
     expect(codeBoxOpen()).toBe(false);
   });
 
-  test('a refused code leaves the box open past 3 seconds and closes it only when left alone for a minute', async () => {
+  test('a refused code leaves the box open', async () => {
     const redeem = vi.fn().mockResolvedValue({ ok: false, kind: 'invalid' });
     const page = await mountPage({ url: TOPS, redeem });
     vi.useFakeTimers();
@@ -333,15 +333,13 @@ describe('early close guard after the box opens', () => {
     await advance(0);
     expect(screen.getByText('That code did not work.')).toBeTruthy();
 
-    await advance(10000);
+    await advance(60000);
     expect(codeBoxOpen()).toBe(true);
-    await advance(50000);
-    expect(codeBoxOpen()).toBe(false);
   });
 });
 
 describe('typing a code', () => {
-  const REFUSALS = ['invalid', 'used', 'expired', 'canceled', 'tooMany', 'paused', 'network'];
+  const REFUSALS = ['invalid', 'used', 'expired', 'canceled', 'paused'];
   const typeAndSubmit = async (value) => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value } });
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
@@ -388,6 +386,17 @@ describe('typing a code', () => {
     expect(redeem).toHaveBeenCalledTimes(2);
     expect(screen.getByText('That code did not work.')).toBeTruthy();
     expect(codeBoxOpen()).toBe(true);
+  });
+
+  test.each(['network', 'tooMany'])('a %s answer says there is no connection, not that the code is wrong', async (kind) => {
+    const redeem = vi.fn().mockResolvedValue({ ok: false, kind });
+    await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    vi.useFakeTimers();
+    await typeAndSubmit('ABCD2345');
+    expect(screen.getByText('No connection. Try again.')).toBeTruthy();
+    expect(screen.queryByText('That code did not work.')).toBeNull();
+    expect(codeBoxOpen()).toBe(true);
+    expect(screen.getByRole('textbox', { name: 'Code' }).value).toBe('');
   });
 
   test('a call that throws is a refusal too', async () => {
@@ -534,7 +543,7 @@ describe('a removed or unreachable kiosk', () => {
 });
 
 describe('the words in the code box', () => {
-  const keys = ['appText', 'codeLabel', 'codeOk', 'codeRefused', 'readyTitle', 'readyKiosk', 'readyPickup', 'readyDone'];
+  const keys = ['appText', 'codeLabel', 'codeOk', 'codeRefused', 'codeNoConnection', 'readyTitle', 'readyKiosk', 'readyPickup', 'readyDone'];
   const copy = genLocales().walkUp;
 
   test.each(['en', 'es'])('%s has every key and no banned word', (lang) => {

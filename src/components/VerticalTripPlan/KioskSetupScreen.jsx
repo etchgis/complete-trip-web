@@ -42,7 +42,7 @@ const CODE_KEYBOARD_NAME = 'kioskSetupCode';
 const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = null }) => {
   useVisualViewport(true);
   const { t } = useTranslation();
-  const { screen, identity, code, setCode, submit, working, refused } = useKioskSetup({ onClose: onClose });
+  const { screen, identity, code, setCode, submit, working, refused, refusedKind } = useKioskSetup({ onClose: onClose });
   const headingRef = useRef(null);
   const openedAt = useRef(null);
   const inputRef = useRef(null);
@@ -138,7 +138,7 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = nul
           {refused && (
             <Text color="red.600" fontSize={sz.error} fontWeight="bold">
               <WarningIcon mr={2} aria-label={t('walkUp.error')} />
-              {t('walkUp.codeRefused')}
+              {t(refusedKind === 'connection' ? 'walkUp.codeNoConnection' : 'walkUp.codeRefused')}
             </Text>
           )}
         </Box>

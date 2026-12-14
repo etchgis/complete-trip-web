@@ -12,9 +12,6 @@ import {
 import { forgetHeldKioskToken, warmKioskToken } from '../../services/device/kiosk-token';
 import { cleanViewport, filterCodeInput, redeemKioskCode } from '../../services/device/kiosk-setup';
 
-// How long the box stays open after a refusal if nobody types again.
-export const REFUSED_IDLE_MS = 60000;
-
 // How long the Ready screen stays up if nobody taps Done.
 export const READY_SHOW_MS = 60000;
 
@@ -33,13 +30,15 @@ export const useKioskIdentity = (enabled = true) => {
 /**
  * State for the staff code box. The screen is 'code' (type the code) or 'ready'
  * (the code was accepted). A refusal sets refused and clears the field; the box
- * stays open so staff can type again, and closes only if left alone for a while.
+ * stays open so staff can type again. A lost connection or a rate limit is marked
+ * as refusedKind 'connection' so the box can say so instead of blaming the code.
  */
 export const useKioskSetup = ({ onClose } = {}) => {
   const identityState = useKioskIdentity();
   const [code, setCodeValue] = useState('');
   const [working, setWorking] = useState(false);
   const [refused, setRefused] = useState(false);
+  const [refusedKind, setRefusedKind] = useState('code');
   const [accepted, setAccepted] = useState(null);
   const closeTimer = useRef(null);
   const alive = useRef(true);
@@ -55,19 +54,13 @@ export const useKioskSetup = ({ onClose } = {}) => {
     };
   }, []);
 
-  const refuse = () => {
+  const refuse = (kind) => {
     if (!alive.current) return;
     setWorking(false);
+    setRefusedKind(kind === 'network' || kind === 'tooMany' ? 'connection' : 'code');
     setCodeValue('');
     setRefused(true);
   };
-
-  // After a refusal the box closes by itself only when left alone.
-  useEffect(() => {
-    if (!refused) return undefined;
-    closeTimer.current = setTimeout(() => { if (onCloseRef.current) onCloseRef.current(); }, REFUSED_IDLE_MS);
-    return () => clearTimeout(closeTimer.current);
-  }, [refused, code]);
 
   const send = async (value) => {
     let req;
@@ -92,7 +85,7 @@ export const useKioskSetup = ({ onClose } = {}) => {
     }
     busy.current = false;
     if (!result.ok) {
-      refuse();
+      refuse(result.kind);
       return;
     }
     let saved;
@@ -155,5 +148,6 @@ export const useKioskSetup = ({ onClose } = {}) => {
     submit,
     working,
     refused,
+    refusedKind,
   };
 };

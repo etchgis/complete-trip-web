@@ -69,7 +69,7 @@ const kioskDefinitions = {
       lat: 42.904554
     },
     pickupDescription: "Summer-Best Station main entrance",
-    pickupDescriptionEs: "Entrada principal de Summer-Best Station",
+    pickupDescriptionEs: "Entrada principal de la estación Summer-Best",
     pickupAddress: "22 Best St, Buffalo, NY 14209",
     kioskDirections: {
       en: "The shuttle will arrive directly outside the front doors of the Summer-Best Station on Best Street. Wait near the station entrance.",
@@ -151,13 +151,14 @@ export const getCurrentKioskConfig = () => {
 
   // Get the base kiosk configuration or use a default empty config
   const baseConfig = (kioskId && kioskDefinitions[kioskId]) ? kioskDefinitions[kioskId] : {
-    displayName: kioskId ? `${kioskId} Kiosk` : "Unknown Kiosk",
+    // No place name on a public screen, and no Summon Shuttle button, so nothing can book a pickup at 0,0.
+    displayName: "",
     description: "Kiosk",
     location: { lng: 0, lat: 0 },
     pickupPoint: { lng: 0, lat: 0 },
     pickupDescription: "",
     pickupAddress: "",
-    showShuttle: true,
+    showShuttle: false,
     showPublicTransit: true
   };
 
@@ -196,7 +197,11 @@ export const getCurrentKioskConfig = () => {
   // Override other properties if provided
   if (urlDisplayName) config.displayName = urlDisplayName;
   if (urlDescription) config.description = urlDescription;
-  if (urlPickupDescription) config.pickupDescription = urlPickupDescription;
+  if (urlPickupDescription) {
+    config.pickupDescription = urlPickupDescription;
+    // The address names its own pickup, so a Spanish line for the defined place would show a different place.
+    config.pickupDescriptionEs = '';
+  }
   if (urlPickupAddress) config.pickupAddress = urlPickupAddress;
   if (urlShowShuttle !== null) {
     config.showShuttle = urlShowShuttle === 'true';
