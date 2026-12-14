@@ -15,6 +15,7 @@ import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
 import { isTabletKiosk } from '../../models/kiosk-layout';
 import { isWalkUpAvailable, kioskOffersNamePhone, summonDestination, walkUpEnabledInBuild } from '../../models/kiosk-walkup';
 import { warmKioskToken } from '../../services/device/kiosk-token';
+import { startKioskUsage } from '../../services/device/kiosk-usage';
 
 export const VerticalTripPlan = observer(
   ({
@@ -47,6 +48,8 @@ export const VerticalTripPlan = observer(
     const tokenDeviceId = identityState.identity?.deviceId;
     // Gets the sign-in token now, so the first booking does not wait for it.
     useEffect(() => { if (tokenWanted) warmKioskToken(); }, [tokenWanted, tokenDeviceId]);
+    // Counts each rider visit for the usage record, only on a kiosk that has a sign-in identity.
+    useEffect(() => (tokenWanted ? startKioskUsage() : undefined), [tokenWanted, tokenDeviceId]);
     const [successLines, setSuccessLines] = useState([]);
     const [timerStarted, setTimerStarted] = useState(false);
     const [secondsLeft, setSecondsLeft] = useState(20);
