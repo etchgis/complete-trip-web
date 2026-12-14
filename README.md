@@ -33,7 +33,7 @@ https://completetrip.etch.app/map?mode=kiosk&kiosk=topsjefferson
 #### Kiosk Parameters
 
 - `mode=kiosk` - Activates kiosk mode
-- `kiosk=[id]` - The kiosk identifier that maps to a predefined configuration
+- `kiosk=[id]` - The kiosk identifier that maps to a predefined configuration. Without it, or with an id that has no definition, the page shows a blank "Unknown Kiosk" with no place name, walk-up booking off and the PIN form only
 - `location=lng,lat` - Override the default kiosk location coordinates
 - `pickup=lng,lat` - Override the default pickup point coordinates
 - `showShuttle=true|false` - Control whether to show shuttle options
@@ -48,6 +48,7 @@ Kiosk definitions are stored in `src/models/kiosk-definitions.js`. Each kiosk en
 - `location` - The geographic coordinates of the kiosk
 - `pickupPoint` - The nearby pickup point for shuttle/transit
 - `pickupDescription` - Description of the pickup point
+- `pickupDescriptionEs` - The same line in Spanish; English is shown when it is missing
 - `defaultDestinations` - Common destinations from this kiosk
 - `showShuttle` - Whether to show shuttle options
 - `showPublicTransit` - Whether to show public transit options

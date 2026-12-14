@@ -27,6 +27,7 @@ const kioskDefinitions = {
       lat: 42.900396
     },
     pickupDescription: "NFTA paratransit stop at the High Street entrance",
+    pickupDescriptionEs: "Parada de paratránsito de NFTA en la entrada de High Street",
     pickupAddress: "100 High St, Buffalo, NY 14203",
     kioskDirections: {
       en: "Exit the building and look for the NFTA paratransit stop located at the light pole to the right of the building exit on High Street.",
@@ -68,6 +69,7 @@ const kioskDefinitions = {
       lat: 42.904554
     },
     pickupDescription: "Summer-Best Station main entrance",
+    pickupDescriptionEs: "Entrada principal de Summer-Best Station",
     pickupAddress: "22 Best St, Buffalo, NY 14209",
     kioskDirections: {
       en: "The shuttle will arrive directly outside the front doors of the Summer-Best Station on Best Street. Wait near the station entrance.",
@@ -109,6 +111,7 @@ const kioskDefinitions = {
       lat: 42.90972
     },
     pickupDescription: "Front of the Tops store, under the Tops sign",
+    pickupDescriptionEs: "Frente a la tienda Tops, debajo del letrero de Tops",
     pickupAddress: "1275 Jefferson Ave, Buffalo, NY 14208",
     kioskDirections: {
       en: "Exit through the front doors of the store. Wait in front of the building. The shuttle will arrive there.",
@@ -135,8 +138,8 @@ export const getCurrentKioskConfig = () => {
     return null;
   }
 
-  // TEMP: until the summerbest kiosk is configured, default to summerbest
-  const kioskId = queryParams.get('kiosk') ?? 'summerbest';
+  // A missing kiosk= value picks no real location; it gets the blank definition below.
+  const kioskId = queryParams.get('kiosk');
   const urlLocation = queryParams.get('location');
   const urlPickup = queryParams.get('pickup');
   const urlDisplayName = queryParams.get('displayName');
