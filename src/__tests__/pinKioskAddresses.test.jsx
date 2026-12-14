@@ -12,6 +12,7 @@ vi.mock('../components/VerticalTripPlan/TripPlanMap', () => ({ TripPlanMap: () =
 vi.mock('../components/VerticalTripPlan/TripPlanSchedule', () => ({ TripPlanSchedule: () => null }));
 
 const ADDRESSES = [
+  '/?mode=kiosk',
   '/?mode=kiosk&kiosk=notakiosk',
 ];
 

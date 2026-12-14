@@ -12,6 +12,7 @@ afterEach(() => resetPage(cleanup));
 const ADDRESSES = {
   tops: '/?mode=kiosk&kiosk=topsjefferson',
   'unknown id': '/?mode=kiosk&kiosk=notakiosk',
+  'no kiosk id': '/?mode=kiosk',
 };
 const STATES = {
   'no code': { stored: null },
