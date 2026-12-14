@@ -7,8 +7,34 @@ export const SESSION_IDLE_MS = 120000;
 const CALL_TIMEOUT_MS = 10000;
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown'];
 
-let lastActivityAt = null;
+const STORAGE_KEY = 'kioskUsageLastActivity';
+
+// Held in memory and in session storage, so the page reload after a booking
+// does not start a second visit. Storage can fail or be missing; memory still works.
+let lastActivityAt;
 let removeListeners = null;
+
+const readLastActivity = () => {
+  if (lastActivityAt !== undefined) return lastActivityAt;
+  let stored = null;
+  try {
+    const value = Number(window.sessionStorage.getItem(STORAGE_KEY));
+    stored = Number.isFinite(value) && value > 0 ? value : null;
+  } catch (e) {
+    stored = null;
+  }
+  lastActivityAt = stored;
+  return stored;
+};
+
+const writeLastActivity = (now) => {
+  lastActivityAt = now;
+  try {
+    window.sessionStorage.setItem(STORAGE_KEY, String(now));
+  } catch (e) {
+    // Memory alone is enough until the next reload.
+  }
+};
 
 // Tells the sign-in service that a visit started. The call carries only the kiosk
 // token: no body, no rider details. It is skipped when the kiosk has no token, and
@@ -35,8 +61,9 @@ export const sendKioskSession = async () => {
 
 // Called for every touch or key press. The first one after a quiet time starts a visit.
 export const noteKioskActivity = (now = Date.now()) => {
-  const startsVisit = lastActivityAt === null || now - lastActivityAt > SESSION_IDLE_MS;
-  lastActivityAt = now;
+  const previous = readLastActivity();
+  const startsVisit = previous === null || now - previous > SESSION_IDLE_MS || now < previous;
+  writeLastActivity(now);
   if (startsVisit) sendKioskSession();
 };
 
@@ -55,7 +82,13 @@ export const startKioskUsage = () => {
   return removeListeners;
 };
 
-export const resetKioskUsageForTests = () => {
+// Forgets what is held in memory, as a page reload does. Session storage stays.
+export const forgetKioskUsageMemoryForTests = () => {
   if (removeListeners) removeListeners();
-  lastActivityAt = null;
+  lastActivityAt = undefined;
+};
+
+export const resetKioskUsageForTests = () => {
+  forgetKioskUsageMemoryForTests();
+  try { window.sessionStorage.removeItem(STORAGE_KEY); } catch (e) { /* none */ }
 };

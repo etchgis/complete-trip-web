@@ -24,6 +24,7 @@ export const mountPage = async ({
   tokenAnswer = 'ok', // 'ok' | 'removed' | 'network'
   redeem = null,
   largeScreen = false,
+  withTripPlan = true,
 }) => {
   const calls = [];
   const records = new Map(stored ? [['identity', stored]] : []);
@@ -103,7 +104,7 @@ export const mountPage = async ({
       <StoreProvider store={store}>
         <MemoryRouter>
           <Layout>
-            <VerticalTripPlan />
+            {withTripPlan ? <VerticalTripPlan /> : null}
           </Layout>
         </MemoryRouter>
       </StoreProvider>

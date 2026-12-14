@@ -20,8 +20,10 @@ import config from '../config';
 import { getCurrentKioskConfig } from '../models/kiosk-definitions';
 import KioskSetupScreen from '../components/VerticalTripPlan/KioskSetupScreen';
 import { useStaffHold } from '../hooks/useStaffHold';
+import { useKioskIdentity } from '../components/VerticalTripPlan/useKioskSetup';
+import { startKioskUsage } from '../services/device/kiosk-usage';
 import { STAFF_HOLD_STYLE } from '../hooks/useStaffHold';
-import { staffEntryAvailable, staffEntryRequested } from '../models/kiosk-walkup';
+import { kioskOffersNamePhone, staffEntryAvailable, staffEntryRequested, walkUpEnabledInBuild } from '../models/kiosk-walkup';
 import { TABLET_SCREEN_HEIGHT, isTabletKiosk, kioskHasOwnKeyboard } from '../models/kiosk-layout';
 
 // import { useEffect } from 'react';
@@ -126,6 +128,12 @@ const Layout = observer(({ showMap, isHome, children, verify }) => {
   const staffEntryOn = ux === 'kiosk' && staffEntryAvailable(kioskConfig);
   const [staffOpen, setStaffOpen] = useState(() => staffEntryOn && staffEntryRequested());
   const holdGuard = useRef(null);
+  // Counts each rider visit for the usage record from the app shell, so a rider who
+  // never reaches the trip plan is counted too. Only a kiosk with a sign-in identity counts.
+  const usageNeeded = ux === 'kiosk' && walkUpEnabledInBuild && kioskOffersNamePhone(kioskConfig);
+  const usageIdentity = useKioskIdentity(usageNeeded);
+  const usageOn = usageNeeded && usageIdentity.loaded && Boolean(usageIdentity.identity) && !usageIdentity.removed;
+  useEffect(() => (usageOn ? startKioskUsage() : undefined), [usageOn, usageIdentity.identity?.deviceId]);
   const staffHold = useStaffHold(staffEntryOn ? () => setStaffOpen(true) : null, holdGuard);
   // The address parameter opens the box once, then is removed so a reload,
   // a browser restart or the back button does not open it for a visitor.
