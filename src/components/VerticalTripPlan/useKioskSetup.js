@@ -12,8 +12,8 @@ import {
 import { forgetHeldKioskToken, warmKioskToken } from '../../services/device/kiosk-token';
 import { cleanViewport, filterCodeInput, redeemKioskCode } from '../../services/device/kiosk-setup';
 
-// How long the refusal line stays up before the box closes.
-export const REFUSED_SHOW_MS = 3000;
+// How long the box stays open after a refusal if nobody types again.
+export const REFUSED_IDLE_MS = 60000;
 
 // How long the Ready screen stays up if nobody taps Done.
 export const READY_SHOW_MS = 60000;
@@ -32,8 +32,8 @@ export const useKioskIdentity = (enabled = true) => {
 
 /**
  * State for the staff code box. The screen is 'code' (type the code) or 'ready'
- * (the code was accepted). Any refusal sets refused, and onClose is called
- * a moment later so the box can close.
+ * (the code was accepted). A refusal sets refused and clears the field; the box
+ * stays open so staff can type again, and closes only if left alone for a while.
  */
 export const useKioskSetup = ({ onClose } = {}) => {
   const identityState = useKioskIdentity();
@@ -58,10 +58,16 @@ export const useKioskSetup = ({ onClose } = {}) => {
   const refuse = () => {
     if (!alive.current) return;
     setWorking(false);
+    setCodeValue('');
     setRefused(true);
-    clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => { if (onCloseRef.current) onCloseRef.current(); }, REFUSED_SHOW_MS);
   };
+
+  // After a refusal the box closes by itself only when left alone.
+  useEffect(() => {
+    if (!refused) return undefined;
+    closeTimer.current = setTimeout(() => { if (onCloseRef.current) onCloseRef.current(); }, REFUSED_IDLE_MS);
+    return () => clearTimeout(closeTimer.current);
+  }, [refused, code]);
 
   const send = async (value) => {
     let req;
@@ -125,11 +131,13 @@ export const useKioskSetup = ({ onClose } = {}) => {
   }, [accepted]);
 
   const setCode = (value) => {
-    if (!refused) setCodeValue(filterCodeInput(value));
+    const kept = filterCodeInput(value);
+    setCodeValue(kept);
+    if (kept) setRefused(false);
   };
 
   const submit = () => {
-    if (busy.current || refused || accepted) return;
+    if (busy.current || accepted) return;
     if (code.length !== 8 || identityState.readFailed) {
       refuse();
       return;

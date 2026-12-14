@@ -11,6 +11,7 @@ afterEach(() => {
 
 const OTHERS = {
   'unknown id': '/?mode=kiosk&kiosk=notakiosk',
+  'no kiosk id': '/?mode=kiosk',
 };
 
 const codeBoxOpen = () => screen.queryByRole('textbox', { name: 'Code' }) !== null;
@@ -320,7 +321,7 @@ describe('early close guard after the box opens', () => {
     expect(codeBoxOpen()).toBe(false);
   });
 
-  test('a refused code still closes by itself at 3 seconds even when typed right away', async () => {
+  test('a refused code leaves the box open past 3 seconds and closes it only when left alone for a minute', async () => {
     const redeem = vi.fn().mockResolvedValue({ ok: false, kind: 'invalid' });
     const page = await mountPage({ url: TOPS, redeem });
     vi.useFakeTimers();
@@ -332,9 +333,9 @@ describe('early close guard after the box opens', () => {
     await advance(0);
     expect(screen.getByText('That code did not work.')).toBeTruthy();
 
-    await advance(2999);
+    await advance(10000);
     expect(codeBoxOpen()).toBe(true);
-    await advance(1);
+    await advance(50000);
     expect(codeBoxOpen()).toBe(false);
   });
 });
@@ -347,7 +348,7 @@ describe('typing a code', () => {
     await advance(0);
   };
 
-  test.each(REFUSALS)('a %s answer shows one plain line and the box closes', async (kind) => {
+  test.each(REFUSALS)('a %s answer shows one plain line, empties the field and keeps the box open', async (kind) => {
     const redeem = vi.fn().mockResolvedValue({ ok: false, kind, retryAfterMs: 60000 });
     const page = await mountPage({ url: `${TOPS}&entry=staff`, redeem });
     vi.useFakeTimers();
@@ -356,9 +357,37 @@ describe('typing a code', () => {
     expect(screen.getByText('That code did not work.')).toBeTruthy();
     BANNED.forEach((word) => expect(page.body().textContent).not.toMatch(word));
     await advance(5000);
-    expect(codeBoxOpen()).toBe(false);
-    expect(screen.queryByText('That code did not work.')).toBeNull();
+    expect(codeBoxOpen()).toBe(true);
+    expect(screen.getByText('That code did not work.')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Code' }).value).toBe('');
     expect(page.records.has('identity')).toBe(false);
+  });
+
+  test('after a refusal staff can type again, the line goes away, and a good code is accepted', async () => {
+    const redeem = vi.fn()
+      .mockResolvedValueOnce({ ok: false, kind: 'invalid' })
+      .mockResolvedValueOnce({ ok: true, ...IDENTITY });
+    await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    vi.useFakeTimers();
+    await typeAndSubmit('ABCD2345');
+    expect(screen.getByText('That code did not work.')).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value: 'WXYZ6789' } });
+    expect(screen.queryByText('That code did not work.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await advance(50);
+    expect(redeem).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('heading', { name: 'Ready' })).toBeTruthy();
+  });
+
+  test('a second wrong code shows the same line again', async () => {
+    const redeem = vi.fn().mockResolvedValue({ ok: false, kind: 'invalid' });
+    await mountPage({ url: `${TOPS}&entry=staff`, redeem });
+    vi.useFakeTimers();
+    await typeAndSubmit('ABCD2345');
+    await typeAndSubmit('WXYZ6789');
+    expect(redeem).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('That code did not work.')).toBeTruthy();
+    expect(codeBoxOpen()).toBe(true);
   });
 
   test('a call that throws is a refusal too', async () => {
@@ -368,7 +397,7 @@ describe('typing a code', () => {
     await typeAndSubmit('ABCD2345');
     expect(screen.getByText('That code did not work.')).toBeTruthy();
     await advance(5000);
-    expect(codeBoxOpen()).toBe(false);
+    expect(codeBoxOpen()).toBe(true);
   });
 
   test('a code that is too short is a refusal without a call', async () => {

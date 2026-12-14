@@ -37,7 +37,7 @@ const CODE_KEYBOARD_NAME = 'kioskSetupCode';
 
 /**
  * The staff code box: one field for the code, then a short ready screen. A
- * refused code shows one plain line and the box closes by itself.
+ * refused code shows one plain line, clears the field, and the box stays open for another try.
  */
 const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = null }) => {
   useVisualViewport(true);
@@ -45,10 +45,11 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = nul
   const { screen, identity, code, setCode, submit, working, refused } = useKioskSetup({ onClose: onClose });
   const headingRef = useRef(null);
   const openedAt = useRef(null);
+  const inputRef = useRef(null);
 
   // A kiosk with no keyboard of its own types through the on-screen keyboard,
   // which writes into the store, so point it at the code and copy the value here.
-  const { ux, setKeyboardActiveInput, setKeyboardInputValue, getKeyboardInputValue, onScreenKeyboardInput } = useStore().uiStore;
+  const { ux, ui, setKeyboardActiveInput, setKeyboardInputValue, getKeyboardInputValue, onScreenKeyboardInput } = useStore().uiStore;
   const usesKeyboardStore = ux === 'kiosk' && !kioskHasOwnKeyboard;
 
   useEffect(() => {
@@ -72,6 +73,14 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = nul
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onScreenKeyboardInput, usesKeyboardStore]);
 
+  // Empty the on-screen keyboard text after a refusal so staff start over.
+  useEffect(() => {
+    if (!refused) return;
+    if (usesKeyboardStore) setKeyboardInputValue('');
+    if (inputRef.current) inputRef.current.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refused]);
+
   useEffect(() => {
     openedAt.current = Date.now();
   }, []);
@@ -89,7 +98,7 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = nul
   }, [screen]);
 
   const sz = getSizes();
-  const pickupLine = getKioskPickupLine(getCurrentKioskConfig());
+  const pickupLine = getKioskPickupLine(getCurrentKioskConfig(), ui?.language);
 
   let body;
   let actions;
@@ -111,9 +120,10 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = nul
         <FormLabel htmlFor="kiosk-code" fontSize={sz.label}>{t('walkUp.codeLabel')}</FormLabel>
         <Input
           id="kiosk-code"
+          ref={inputRef}
           value={formatCode(code)}
           onChange={(e) => setCode(e.target.value)}
-          isDisabled={working || refused}
+          isDisabled={working}
           autoFocus
           autoComplete="off"
           autoCapitalize="characters"
@@ -134,7 +144,7 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = nul
         </Box>
       </Box>
     );
-    actions = <ActionButton primary onClick={submit} isDisabled={working || refused}>{t('walkUp.codeOk')}</ActionButton>;
+    actions = <ActionButton primary onClick={submit} isDisabled={working}>{t('walkUp.codeOk')}</ActionButton>;
   }
 
   const dialogProps = isTabletKiosk
