@@ -168,6 +168,11 @@ export default function genLocales() {
       en: {
         unknown: 'Unknown Error',
         recover: 'Error sending code. Please try again.',
+        reset: 'We could not reset your password. Please try again.',
+        recoverEmailOnly:
+          'For your safety, this account can get a reset code only by email.',
+        recoverTooMany:
+          'Too many codes were sent. Please try again later.',
         conflict: 'This email is already registered. Please login.',
         expired: 'Your session has expired. Please login.',
         pleaseSelectLocation: 'Please select a location from the list',
@@ -175,6 +180,12 @@ export default function genLocales() {
       es: {
         unknown: 'Error desconocido', //✅
         recover: 'Error al enviar el código. Por favor, inténtelo de nuevo.', //✅
+        reset:
+          'No pudimos restablecer su contraseña. Por favor, inténtelo de nuevo.',
+        recoverEmailOnly:
+          'Por su seguridad, esta cuenta solo puede recibir un código por correo electrónico.',
+        recoverTooMany:
+          'Se enviaron demasiados códigos. Por favor, inténtelo de nuevo más tarde.',
         conflict:
           'Este correo electrónico ya está registrado. Por favor inicie sesión.',
         expired: 'Su sesión ha caducado. Por favor, inicie sesión.',

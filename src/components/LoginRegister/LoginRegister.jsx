@@ -39,6 +39,7 @@ import { authentication } from '../../services/transport';
 import { observer } from 'mobx-react-lite';
 import { useStore } from '../../context/RootStore';
 import useTranslation from '../../models/useTranslation';
+import { recoverMessage } from '../../models/recoverMessage';
 import { validators } from '../../utils/validators';
 import { use } from 'chai';
 // import PinInput from './PinInput';
@@ -547,6 +548,7 @@ const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
   const { colorMode } = useColorMode();
   const { recover } = authentication;
   const { setInTransaction, setErrorToastMessage } = useStore().authentication;
+  const { uiStore } = useStore();
   const [method, setMethod] = useState('');
   const [email, setEmail] = useState('');
   const { t } = useTranslation();
@@ -571,7 +573,9 @@ const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
       setActiveView('reset');
     } catch (error) {
       console.log('error', error);
-      setErrorToastMessage(t('errors.recover'));
+      setErrorToastMessage(
+        recoverMessage(t, uiStore.ui?.language, error, 'send')
+      );
       setInTransaction(false);
       return;
     }
@@ -626,7 +630,10 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
   const { confirmUser, auth, setInTransaction } = useStore().authentication;
   const { reset: resetPassword, recover } = authentication;
 
+  const { uiStore } = useStore();
   const [verifyError, setVerifyError] = useState(false);
+  // Words from the sign-in service when the reset or a new code is refused for a reason other than a bad code.
+  const [resetMessage, setResetMessage] = useState('');
   const [password, setPassword] = useState('');
   const [password2, setPassword2] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -644,6 +651,7 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
       if (password !== password2) return setPasswordsDontMatch(true);
       if (!pin || pin.length < 6) return setVerifyError(true);
 
+      setResetMessage('');
       setInTransaction(true);
 
       const updated = await resetPassword(options.email, pin, password);
@@ -651,6 +659,13 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
       //LOGIN USER SINCE THEY ALREADY COMPLETED AN MFA FOR THE FORGOT PASSWORD
       await auth(options.email, password, true);
     } catch (error) {
+      if (error?.status && error.status !== 400 && error.status !== 401) {
+        setResetMessage(
+          recoverMessage(t, uiStore.ui?.language, error, 'reset')
+        );
+        setInTransaction(false);
+        return;
+      }
       setVerifyError(true);
       setPassword('');
       setPassword2('');
@@ -698,9 +713,17 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
         color="gray.600"
         onClick={async () => {
           setInTransaction(true);
-          const recovered = await recover(options.email, options.method);
-          if (!recovered || !recovered.concealed)
-            console.log('error with recover');
+          setResetMessage('');
+          try {
+            const recovered = await recover(options.email, options.method);
+            if (!recovered || !recovered.concealed)
+              console.log('error with recover');
+          } catch (error) {
+            console.log('error', error);
+            setResetMessage(
+              recoverMessage(t, uiStore.ui?.language, error, 'send')
+            );
+          }
           setInTransaction(false);
         }}
       >
@@ -708,6 +731,13 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
       </Button>
       {verifyError ? (
         <Text color="red.500">{t('resetPassword.invalidCode')}</Text>
+      ) : (
+        ''
+      )}
+      {resetMessage ? (
+        <Text color="red.500" role="alert">
+          {resetMessage}
+        </Text>
       ) : (
         ''
       )}

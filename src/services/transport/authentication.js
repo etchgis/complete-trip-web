@@ -381,11 +381,19 @@ const authentication = {
       },
     })
       .then(async response => {
-        const json = await response.json();
+        const json = await response.json().catch(() => null);
         if (response.status === 200) {
           return json;
         }
-        throw json?.message || json?.error.reason;
+        // Keep the status and the service's own words so the screen can show them.
+        const error = new Error(
+          json?.message ||
+            json?.error?.message ||
+            json?.error?.reason ||
+            'Unknown error'
+        );
+        error.status = response.status;
+        throw error;
       })
       .catch(err => {
         throw err;
@@ -425,7 +433,11 @@ const authentication = {
         } else if (response.status === 401) {
           error.message = 'Verification code does not match this email address';
         } else {
-          error.message = 'Unknown error resetting password';
+          const json = await response.json().catch(() => null);
+          error.message =
+            json?.message ||
+            json?.error?.message ||
+            'Unknown error resetting password';
         }
         throw error;
       })
