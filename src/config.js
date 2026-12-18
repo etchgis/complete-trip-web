@@ -1,7 +1,10 @@
-// Environment toggle - change this to switch between staging and production
-// Valid values: 'dev', 'stage', or 'prod'
-const API_ENV = 'prod';
-const ENV = 'prod';
+// The build picks the environment with VITE_APP_ENV ('dev', 'stage' or 'prod').
+// Anything else, or no value, gives 'prod'.
+const requestedEnv = import.meta.env.VITE_APP_ENV;
+const API_ENV = ['dev', 'stage', 'prod'].includes(requestedEnv)
+  ? requestedEnv
+  : 'prod';
+const ENV = API_ENV;
 
 const CAREGIVER_SECRET =
   '{0E)u#xDi~t8(77:l-MPxA=#u$f)e7$t+yRc[7"g}%C&_wqa>Z2:"=9nU7iE1SW';
