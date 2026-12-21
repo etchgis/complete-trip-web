@@ -203,6 +203,9 @@ const ShuttleSummonModal = observer(({
         return;
       }
 
+      // Checked again because the address can change during the wait.
+      if (!canSummonFromKiosk()) return;
+
       const organizationId = getKioskOrganizationId(),
         driverId = null,
         datetime = Date.now(),

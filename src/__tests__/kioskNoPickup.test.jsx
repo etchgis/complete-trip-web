@@ -60,7 +60,8 @@ describe('Summon Shuttle needs a pickup spot', () => {
     ['sends no ride when the address has no kiosk value', '/?mode=kiosk', 0],
     ['sends no ride when the address is not a kiosk page', '/', 0],
     ['sends no ride for a pickup at 0,0', '/?mode=kiosk&kiosk=summerbest&pickup=0,0', 0],
-  ])('the PIN form %s', async (_name, url, calls) => {
+    ['sends no ride when the address changes during the shuttle check', '/?mode=kiosk&kiosk=summerbest', 0, '/map'],
+  ])('the PIN form %s', async (_name, url, calls, laterUrl) => {
     const fetchMock = vi.fn(async () => ({ status: 200, json: async () => ({ id: 'r1' }) }));
     vi.stubGlobal('fetch', fetchMock);
     vi.doMock('../hooks/useServiceAvailability', () => ({ checkServiceAvailability: async () => 'available' }));
@@ -84,6 +85,7 @@ describe('Summon Shuttle needs a pickup spot', () => {
       </ChakraProvider>
     );
     fireEvent.click(screen.getByRole('button', { name: 'Summon Shuttle' }));
+    if (laterUrl) window.history.replaceState({}, '', laterUrl);
     await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
     expect(fetchMock.mock.calls.filter(([, options]) => String(options?.body || '').includes('"pickup"'))).toHaveLength(calls);
     vi.unstubAllGlobals();
