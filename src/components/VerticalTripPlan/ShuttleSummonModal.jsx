@@ -9,7 +9,7 @@ import useTranslation from '../../models/useTranslation';
 import { useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import rides, { GATE_REFUSAL_CODES } from '../../services/transport/rides';
-import { getCurrentKioskConfig, getKioskOrganizationId } from '../../models/kiosk-definitions';
+import { getCurrentKioskConfig, getKioskOrganizationId, canSummonFromKiosk } from '../../models/kiosk-definitions';
 import { TABLET_SCREEN_HEIGHT, isTabletKiosk, kioskHasOwnKeyboard } from '../../models/kiosk-layout';
 import { checkServiceAvailability } from '../../hooks/useServiceAvailability';
 import config from '../../config';
@@ -174,6 +174,8 @@ const ShuttleSummonModal = observer(({
 
   const handleSummonPress = async () => {
     if (summoningRef.current) return;
+    // The address can change under an open form; a ride needs a real pickup spot.
+    if (!canSummonFromKiosk()) return;
     if (pin.length !== 4 || areaCode.length !== 3 || phone1.length !== 3 || phone2.length !== 4) {
       setError(t('tripWizard.popUpError'));
       return;

@@ -33,7 +33,7 @@ https://completetrip.etch.app/map?mode=kiosk&kiosk=topsjefferson
 #### Kiosk Parameters
 
 - `mode=kiosk` - Activates kiosk mode
-- `kiosk=[id]` - The kiosk identifier that maps to a predefined configuration. Without it, or with an id that has no definition, the page shows no place name, hides the Summon Shuttle button, and has walk-up booking and staff entry off
+- `kiosk=[id]` - The kiosk identifier that maps to a predefined configuration. Without it, or with an id that has no definition, the page shows no place name and has walk-up booking and staff entry off. Summon Shuttle needs both this value and a real pickup point, so it is never offered without `kiosk=`
 - `location=lng,lat` - Override the default kiosk location coordinates
 - `pickup=lng,lat` - Override the default pickup point coordinates
 - `showShuttle=true|false` - Control whether to show shuttle options

@@ -37,7 +37,7 @@ const CODE_KEYBOARD_NAME = 'kioskSetupCode';
 
 /**
  * The staff code box: one field for the code, then a short ready screen. A
- * refused code shows one plain line, clears the field, and the box stays open for another try.
+ * refused code shows one plain line, clears the field, and the box stays open for another try until it sits unused.
  */
 const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = null }) => {
   useVisualViewport(true);
@@ -138,7 +138,7 @@ const KioskSetupDialog = observer(({ onClose, headerHeight = 60, holdGuard = nul
           {refused && (
             <Text color="red.600" fontSize={sz.error} fontWeight="bold">
               <WarningIcon mr={2} aria-label={t('walkUp.error')} />
-              {t(refusedKind === 'connection' ? 'walkUp.codeNoConnection' : 'walkUp.codeRefused')}
+              {t({ connection: 'walkUp.codeNoConnection', tooMany: 'walkUp.codeTooMany' }[refusedKind] || 'walkUp.codeRefused')}
             </Text>
           )}
         </Box>

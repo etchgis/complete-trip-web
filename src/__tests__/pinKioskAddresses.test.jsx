@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { ChakraProvider } from '@chakra-ui/react';
 
 // The two PIN kiosk addresses, an address with no kiosk id and an unknown id are
-// not walk-up kiosks. With the walk-up build switch on they must never show the
+// not walk-up kiosks and have no pickup spot. With the walk-up build switch on they must never show the
 // setup screen or the name and phone choice, never read the browser database,
-// and show the same PIN page as a build with the switch off.
+// have no Summon Shuttle button, and show the same page as a build with the switch off.
 
 vi.mock('../components/VerticalTripPlan/TripPlanMap', () => ({ TripPlanMap: () => null }));
 vi.mock('../components/VerticalTripPlan/TripPlanSchedule', () => ({ TripPlanSchedule: () => null }));
@@ -28,9 +28,9 @@ afterEach(() => {
 
 const sameId = (html) => html.replace(/id="[^"]*"/g, 'id=""').replace(/for="[^"]*"/g, 'for=""').replace(/aria-[a-z]+="[^"]*:r[^"]*"/g, '');
 
-// Opens the kiosk page for an address, taps Summon Shuttle and returns the page
+// Opens the kiosk page for an address and returns the page
 // markup. The identity database is a spy that fails if it is opened.
-const tapSummon = async (url, { walkup, storedIdentity }) => {
+const openPage = async (url, { walkup, storedIdentity }) => {
   const open = vi.fn(() => { throw new Error('should not be opened'); });
   globalThis.indexedDB = { open };
   vi.stubEnv('VITE_KIOSK_WALKUP', walkup);
@@ -59,10 +59,9 @@ const tapSummon = async (url, { walkup, storedIdentity }) => {
     </ChakraProvider>
   );
   await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-  fireEvent.click(screen.getByRole('button', { name: 'Summon Shuttle' }));
-  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
   const html = view.container.ownerDocument.body.innerHTML;
   const seen = {
+    summon: screen.queryByRole('button', { name: 'Summon Shuttle' }) !== null,
     codeBox: screen.queryByLabelText('Code') !== null,
     nameAndPhone: screen.queryByRole('button', { name: /Use my name and phone number/ }) !== null,
     havePin: screen.queryByRole('button', { name: 'I have a PIN' }) !== null,
@@ -73,24 +72,22 @@ const tapSummon = async (url, { walkup, storedIdentity }) => {
 };
 
 describe.each(ADDRESSES)('PIN kiosk address %s with the walk-up build switch on', (url) => {
-  test('opens the PIN form, never the setup screen or the name and phone choice', async () => {
-    const { html, open, seen } = await tapSummon(url, { walkup: 'true' });
-    expect(seen).toEqual({ codeBox: false, nameAndPhone: false, havePin: false });
-    expect(html).toContain('Your PIN and phone number');
+  test('offers no way to call the shuttle and no setup screen', async () => {
+    const { open, seen } = await openPage(url, { walkup: 'true' });
+    expect(seen).toEqual({ summon: false, codeBox: false, nameAndPhone: false, havePin: false });
     expect(open).not.toHaveBeenCalled();
   });
 
   test('a stored identity on the tablet changes nothing', async () => {
     const identity = { deviceId: 'd1', organizationId: 'o1', locationId: null, label: 'x', installId: 'i1' };
-    const { html, open, seen } = await tapSummon(url, { walkup: 'true', storedIdentity: identity });
-    expect(seen).toEqual({ codeBox: false, nameAndPhone: false, havePin: false });
-    expect(html).toContain('Your PIN and phone number');
+    const { open, seen } = await openPage(url, { walkup: 'true', storedIdentity: identity });
+    expect(seen).toEqual({ summon: false, codeBox: false, nameAndPhone: false, havePin: false });
     expect(open).not.toHaveBeenCalled();
   });
 
-  test('the page after tapping Summon is the same as with the build switch off', async () => {
-    const on = await tapSummon(url, { walkup: 'true' });
-    const off = await tapSummon(url, { walkup: 'false' });
+  test('the page is the same as with the build switch off', async () => {
+    const on = await openPage(url, { walkup: 'true' });
+    const off = await openPage(url, { walkup: 'false' });
     expect(sameId(on.html)).toBe(sameId(off.html));
   });
 });

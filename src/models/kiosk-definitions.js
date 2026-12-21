@@ -151,7 +151,7 @@ export const getCurrentKioskConfig = () => {
 
   // Get the base kiosk configuration or use a default empty config
   const baseConfig = (kioskId && kioskDefinitions[kioskId]) ? kioskDefinitions[kioskId] : {
-    // No place name on a public screen, and no Summon Shuttle button, so nothing can book a pickup at 0,0.
+    // No place name on a public screen. The pickup at 0,0 is a placeholder that canSummonFromKiosk refuses.
     displayName: "",
     description: "Kiosk",
     location: { lng: 0, lat: 0 },
@@ -211,6 +211,16 @@ export const getCurrentKioskConfig = () => {
   }
 
   return config;
+};
+
+/**
+ * Whether the shuttle may be called from this page: the address must name its
+ * kiosk and the kiosk must have a real pickup spot, never the 0,0 placeholder.
+ */
+export const canSummonFromKiosk = (config = getCurrentKioskConfig()) => {
+  if (!config || !new URLSearchParams(window.location.search).get('kiosk')) return false;
+  const { lng, lat } = config.pickupPoint || {};
+  return Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0);
 };
 
 /**

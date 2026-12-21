@@ -11,7 +11,7 @@ import { useStore } from '../../context/RootStore';
 import useTranslation from '../../models/useTranslation';
 import { useEffect, useState } from 'react';
 import useIntervalHook from '../../hooks/useIntervalHook';
-import { getCurrentKioskConfig } from '../../models/kiosk-definitions';
+import { getCurrentKioskConfig, canSummonFromKiosk } from '../../models/kiosk-definitions';
 import { isTabletKiosk } from '../../models/kiosk-layout';
 import { isWalkUpAvailable, kioskOffersNamePhone, summonDestination, walkUpEnabledInBuild } from '../../models/kiosk-walkup';
 import { warmKioskToken } from '../../services/device/kiosk-token';
@@ -245,7 +245,7 @@ const TripPlanScheduleButtons = observer(
             {t('tripWizard.scheduleTrip')}
           </Button>
         )}
-        {summonShuttleHandler && trip.isShuttle && ux === 'kiosk' && (
+        {summonShuttleHandler && trip.isShuttle && ux === 'kiosk' && canSummonFromKiosk() && (
           <Button
             onClick={summonShuttleHandler ? summonShuttleHandler : null}
             variant={'brand'}

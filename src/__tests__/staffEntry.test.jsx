@@ -36,7 +36,15 @@ describe.each(cases)('$address, $state, build switch $walkup', ({ address, url, 
   const isTops = address === 'tops';
   const opensChoice = isTops && state === 'code accepted' && walkup === 'true';
 
+  const noPickup = address === 'unknown id' || address === 'no kiosk id';
+
   test('Summon Shuttle opens the right screen with no setup words', async () => {
+    if (noPickup) {
+      const page = await mountPage({ url, walkup, ...opts });
+      expect(screen.queryByRole('button', { name: 'Summon Shuttle', hidden: true })).toBeNull();
+      BANNED.forEach((word) => expect(page.body().textContent).not.toMatch(word));
+      return;
+    }
     const { page } = await tapSummon({ url, opts, walkup });
     if (opensChoice) {
       expect(screen.getByRole('heading', { name: 'Summon the shuttle', hidden: true })).toBeTruthy();
@@ -60,13 +68,14 @@ describe.each(cases)('$address, $state, build switch $walkup', ({ address, url, 
 
   if (!isTops) {
     test('the identity database is never opened and the page equals the switch-off page', async () => {
-      const on = await tapSummon({ url, opts, walkup: 'true' });
+      const show = async (args) => (noPickup ? { page: await mountPage(args) } : tapSummon(args));
+      const on = await show({ url, opts, ...opts, walkup: 'true' });
       const onHtml = sameId(on.page.body().innerHTML);
       expect(on.page.open).not.toHaveBeenCalled();
       expect(on.page.calls).toEqual([]);
       cleanup();
       vi.resetModules();
-      const off = await tapSummon({ url, opts, walkup: 'false' });
+      const off = await show({ url, opts, ...opts, walkup: 'false' });
       expect(off.page.open).not.toHaveBeenCalled();
       expect(sameId(off.page.body().innerHTML)).toBe(onHtml);
     });

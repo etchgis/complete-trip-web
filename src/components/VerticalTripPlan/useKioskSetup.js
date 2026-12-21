@@ -12,6 +12,9 @@ import {
 import { forgetHeldKioskToken, warmKioskToken } from '../../services/device/kiosk-token';
 import { cleanViewport, filterCodeInput, redeemKioskCode } from '../../services/device/kiosk-setup';
 
+// After a refused code the box closes once nobody has typed for this long.
+export const REFUSED_IDLE_MS = 60000;
+
 // How long the Ready screen stays up if nobody taps Done.
 export const READY_SHOW_MS = 60000;
 
@@ -30,8 +33,8 @@ export const useKioskIdentity = (enabled = true) => {
 /**
  * State for the staff code box. The screen is 'code' (type the code) or 'ready'
  * (the code was accepted). A refusal sets refused and clears the field; the box
- * stays open so staff can type again. A lost connection or a rate limit is marked
- * as refusedKind 'connection' so the box can say so instead of blaming the code.
+ * stays open so staff can type again, and closes once it sits unused. refusedKind
+ * is 'connection' or 'tooMany' when the code itself was not judged.
  */
 export const useKioskSetup = ({ onClose } = {}) => {
   const identityState = useKioskIdentity();
@@ -40,7 +43,7 @@ export const useKioskSetup = ({ onClose } = {}) => {
   const [refused, setRefused] = useState(false);
   const [refusedKind, setRefusedKind] = useState('code');
   const [accepted, setAccepted] = useState(null);
-  const closeTimer = useRef(null);
+  const [hadRefusal, setHadRefusal] = useState(false);
   const alive = useRef(true);
   const busy = useRef(false);
   const onCloseRef = useRef(onClose);
@@ -50,14 +53,14 @@ export const useKioskSetup = ({ onClose } = {}) => {
     alive.current = true;
     return () => {
       alive.current = false;
-      clearTimeout(closeTimer.current);
     };
   }, []);
 
   const refuse = (kind) => {
     if (!alive.current) return;
     setWorking(false);
-    setRefusedKind(kind === 'network' || kind === 'tooMany' ? 'connection' : 'code');
+    setRefusedKind(kind === 'network' ? 'connection' : kind === 'tooMany' ? 'tooMany' : 'code');
+    setHadRefusal(true);
     setCodeValue('');
     setRefused(true);
   };
@@ -122,6 +125,12 @@ export const useKioskSetup = ({ onClose } = {}) => {
     const timer = setTimeout(() => { if (onCloseRef.current) onCloseRef.current(); }, READY_SHOW_MS);
     return () => clearTimeout(timer);
   }, [accepted]);
+
+  useEffect(() => {
+    if (!hadRefusal || working || accepted) return undefined;
+    const timer = setTimeout(() => { if (onCloseRef.current) onCloseRef.current(); }, REFUSED_IDLE_MS);
+    return () => clearTimeout(timer);
+  }, [hadRefusal, working, accepted, code]);
 
   const setCode = (value) => {
     const kept = filterCodeInput(value);
