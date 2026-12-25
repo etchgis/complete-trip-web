@@ -45,7 +45,7 @@ import { use } from 'chai';
 
 const { hasLowerCase, hasNumber, hasUpperCase } = validators;
 
-export const LoginRegister = observer(({ hideModal, verify, onVerificationComplete }) => {
+export const LoginRegister = observer(({ hideModal }) => {
   const {
     loggedIn,
     auth: authLogin,
@@ -55,22 +55,13 @@ export const LoginRegister = observer(({ hideModal, verify, onVerificationComple
   } = useStore().authentication;
 
   const [stagedUser, setStagedUser] = useState({});
-  const [activeView, setActiveView] = useState(verify && verify.identity !== undefined ? 'reset' : 'init');
+  const [activeView, setActiveView] = useState('init');
   const [loginMessage, setLoginMessage] = useState('');
   const [forgotOptions, setForgotOptions] = useState({});
 
   useEffect(() => {
     if (loggedIn) hideModal();
   }, [loggedIn, hideModal]);
-
-  useEffect(() => {
-    if (!verify) return
-    const forgotOptions = {
-      email: verify.identity,
-      method: 'email',
-    }
-    setForgotOptions(forgotOptions)
-  }, [verify])
 
   const views = [
     {

@@ -125,25 +125,6 @@ class Registration {
         });
     });
   }
-
-  activate(token) {
-    runInAction(() => {
-      this.registering = true;
-    });
-    return new Promise((resolve, reject) => {
-      authentication.activate(token)
-        .then((result) => {
-          resolve(result);
-        })
-        .catch((e) => {
-          runInAction(() => {
-            this.error = e.message || e.reason;
-            this.registering = false;
-          });
-          reject(e);
-        });
-    });
-  }
 }
 
 export default Registration;

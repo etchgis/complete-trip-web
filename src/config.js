@@ -46,10 +46,6 @@ const API = {
       url: 'https://staging.lambda.etch.app/routes',
       xApiKey: 'kIAVhCZcQI3QExnHTQzDI1gHKLxF6KBm2jazpU2K',
     },
-    verifications: {
-      url: 'https://staging.lambda.etch.app/verifications',
-      xApiKey: '4pJ5BNCYYj4fz3eyJWhZVadrPgeyl39D8ykWgCS8',
-    },
     caregivers: {
       url: 'https://staging.lambda.etch.app/caregivers',
       xApiKey: 'SjjkKa9IJC1iS4Sq0pEZr21W6NaFXiNT2AE5D3CE',
@@ -114,10 +110,6 @@ const API = {
       url: 'https://staging.lambda.etch.app/routes',
       xApiKey: 'kIAVhCZcQI3QExnHTQzDI1gHKLxF6KBm2jazpU2K',
     },
-    verifications: {
-      url: 'https://staging.lambda.etch.app/verifications',
-      xApiKey: '4pJ5BNCYYj4fz3eyJWhZVadrPgeyl39D8ykWgCS8',
-    },
     caregivers: {
       url: 'https://staging.lambda.etch.app/caregivers',
       xApiKey: 'SjjkKa9IJC1iS4Sq0pEZr21W6NaFXiNT2AE5D3CE',
@@ -177,10 +169,6 @@ const API = {
     routes: {
       url: 'https://lambda.etch.app/routes',
       xApiKey: 'mTRo8TwY5h9RO40nEo8GE4cDShXWfTOJKwswkdh0',
-    },
-    verifications: {
-      url: 'https://lambda.etch.app/verifications',
-      xApiKey: 'ZicSjlQlPx1qdXNWWn5ut1fDV55DObGg2uoxLG8L',
     },
     caregivers: {
       url: 'https://lambda.etch.app/caregivers',

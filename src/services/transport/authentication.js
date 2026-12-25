@@ -209,27 +209,6 @@ const authentication = {
       });
   },
 
-  activate(token) {
-    return fetch(`${config.SERVICES.verifications.url}/codes/${token}`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': config.SERVICES.verifications.xApiKey,
-      },
-    })
-      .then(async response => {
-        console.log('{services-transport-auth} got auth activate response');
-        const json = await response.json();
-        if (response.status === 200) {
-          return json;
-        }
-        throw json?.error;
-      })
-      .catch(err => {
-        throw err;
-      });
-  },
-
   registerDevice(identity, address, bindingType, accessToken) {
     console.log(
       `{services-transport-auth} registering device with ID ${identity}`

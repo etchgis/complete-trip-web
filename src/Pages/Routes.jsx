@@ -18,8 +18,6 @@ import HelpMobile from './HelpMobile.jsx';
 import Help from './Help.jsx';
 import HelpMobileEs from './HelpMobileEs.jsx';
 import { LoginRegister } from '../components/LoginRegister/LoginRegister.jsx';
-import config from '../config.js';
-import { useState } from 'react';
 import { useDisclosure } from '@chakra-ui/react';
 import { PublicTerms, PublicPrivacy } from './PublicLegal.jsx';
 import { initialUx } from '../utils/kioskMode';
@@ -140,40 +138,6 @@ export const Routes = observer(() => {
     return <Layout showMap={true}></Layout>;
   };
 
-  // Verify a new user that was sent an email invite
-  const VerificationRoute = () => {
-    const [verificationData, setVerificationData] = useState(null);
-    const [error, setError] = useState(null);
-  
-    useEffect(() => {
-      const urlParams = new URLSearchParams(window.location.search);
-      const data = urlParams.get('data');
-  
-      if (data) {
-        fetch(`${config.SERVICES.verifications.url}/decoder/${encodeURIComponent(data)}`, {
-          method: 'GET',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': config.SERVICES.verifications.xApiKey,
-          },
-        })
-        .then(async response => {
-          const json = await response.json();
-          const data = JSON.parse(json.data)
-          setVerificationData(data);
-        })
-        .catch(err => {
-          setError(err);
-        });
-      }
-    }, []);
-  
-    if (error) return <div>Error processing verification</div>;
-    if (!verificationData) return null;
-  
-    return <Layout isLoggedin={loggedIn} showMap={true} verify={verificationData} />;
-  };
-  
   return (
     <ReactRoutes>
       {/* Redirect all trailing slashes */}
@@ -232,7 +196,8 @@ export const Routes = observer(() => {
         }
       />
 
-      <Route path="/verify" element={ <VerificationRoute/> } />
+      {/* Links in older invitation emails open the map, where a person can sign in or ask for a new password. */}
+      <Route path="/verify" element={<Navigate to="/map" replace />} />
 
       {/* Profile */}
       {loggedIn ? (

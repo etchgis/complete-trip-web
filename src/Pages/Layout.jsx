@@ -26,7 +26,7 @@ import { TABLET_SCREEN_HEIGHT, isTabletKiosk, kioskHasOwnKeyboard } from '../mod
 
 // import { useEffect } from 'react';
 
-const Layout = observer(({ showMap, isHome, children, verify }) => {
+const Layout = observer(({ showMap, isHome, children }) => {
   const navigate = useNavigate();
   const { colorMode } = useColorMode();
   const { t } = useTranslation();
@@ -55,17 +55,7 @@ const Layout = observer(({ showMap, isHome, children, verify }) => {
     isOpen: loginIsOpen,
     onOpen: showLogin,
     onClose: hideLogin,
-  } = useDisclosure({
-    defaultIsOpen: !!verify
-  })
-
-  const [showVerification, setShowVerification] = useState(!!verify);
-
-  useEffect(() => {
-    if (verify && !showVerification) {
-      hideLogin();
-    }
-  }, [verify, showVerification, hideLogin]);
+  } = useDisclosure();
 
   function createAccount() {
     const url = `${config.SERVICES.dispatch}?modal=new-user`;
@@ -226,22 +216,14 @@ const Layout = observer(({ showMap, isHome, children, verify }) => {
 
         {/* LOGIN/REGISTER MODAL */}
         <CustomModal
-          isOpen={loginIsOpen || showVerification}
+          isOpen={loginIsOpen}
           onOpen={showLogin}
-          onClose={() => {
-            hideLogin();
-            setShowVerification(false);
-          }}
+          onClose={hideLogin}
           size="lg"
         >
           {/* LOGIN/REGISTER MODAL */}
           <LoginRegister 
-            hideModal={() => {
-              hideLogin();
-              setShowVerification(false);
-            }}  
-            verify={verify}
-            // onVerificationComplete={() => setShowVerification(false)}
+            hideModal={hideLogin}
           />
         </CustomModal>
 
