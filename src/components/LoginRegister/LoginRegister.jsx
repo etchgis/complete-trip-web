@@ -313,7 +313,6 @@ const CreateAccountOrLogin = ({
               //send verify email to twilio
               const verified = await verifyUser('email', email);
               if (!verified || verified.error) return;
-              console.log({ verified });
               setActiveView('verify');
             }
           }}
@@ -550,7 +549,6 @@ const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
       const recovered = await recover(email, method);
       if (!recovered || !recovered.concealed)
         throw new Error();
-      console.log('recovered', recovered);
       setForgotOptions(current => ({
         ...current,
         email,
@@ -668,7 +666,6 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
               }}
               onComplete={e => {
                 setPin(e);
-                console.log('onComplete', e);
                 setVerifyError(false);
               }}
               size="lg"

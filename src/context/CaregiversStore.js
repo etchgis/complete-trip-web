@@ -46,7 +46,6 @@ class Caregivers {
     try {
       if (!value) throw new Error('missing invite code');
       const decrypted = decryptCode(value);
-      console.log('{caregivers-store} - decrypted invite code', decrypted);
       if (!decrypted || !decrypted.caregiver)
         throw new Error('invalid invite code');
       runInAction(() => {

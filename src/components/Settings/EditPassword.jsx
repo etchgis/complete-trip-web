@@ -64,7 +64,6 @@ export const EditPassword = () => {
 
   useEffect(() => {
     newPasswordTestRef.current.setCustomValidity('');
-    console.log(newPassword, newPasswordTestRef.current.value);
     if (
       newPasswordTestRef?.current?.value?.length > 7 &&
       newPassword !== newPasswordTestRef.current.value
@@ -281,7 +280,6 @@ export const EditPassword = () => {
                 pin: pin,
               },
             });
-            console.log('updatedProfile', updatedProfile);
             // showSuccess(t('settingsPassword.success'));
             // setNewPassword('');
             setPin('');
@@ -327,7 +325,6 @@ export const EditPassword = () => {
                   otp
                   onChange={(e) => {
                     setPin(e);
-                    console.log('e', e);
                   }}
                   name={'pin'}
                   size="lg"
