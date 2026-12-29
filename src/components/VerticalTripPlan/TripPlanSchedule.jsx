@@ -424,7 +424,6 @@ export const TripPlanSchedule = observer(
                         : name.toLowerCase() === 'roll'
                           ? config.WHEELCHAIR
                           : config.MODES.find(m => m.id === name);
-                console.log(mode.name, { leg });
                 if (name === 'scooter') {
                   // later
                 }

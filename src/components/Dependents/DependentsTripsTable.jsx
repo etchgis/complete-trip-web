@@ -43,7 +43,6 @@ export const DependentsTripsTable = observer(
           new Date(t.plan.endTime)
         ))
     );
-    console.log({ filteredTrips });
 
     const stagedTrips = [];
     const tripCount = {};
@@ -76,7 +75,6 @@ export const DependentsTripsTable = observer(
           ' ' +
           (trip?.dependent?.lastName || '')
       );
-      console.log({ trip });
       setActiveTripId(trip?.id);
       onOpen();
     };

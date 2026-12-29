@@ -111,7 +111,6 @@ class Schedule {
     };
     let tripPlan = { ...plan };
     tripPlan.request = request;
-    console.log({ tripPlan });
 
     return new Promise(async (resolve, reject) => {
       const token = await this.rootStore.authentication.fetchToken();
