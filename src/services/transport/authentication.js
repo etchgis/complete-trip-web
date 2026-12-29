@@ -364,11 +364,12 @@ const authentication = {
       });
   },
 
-  reset(email, code, newPassword) {
+  reset(email, code, newPassword, mfa) {
     const data = JSON.stringify({
-      code: code,
+      code,
       username: email.toLowerCase(),
       password: newPassword,
+      ...(['sms', 'call'].includes(mfa) && { mfa, sid: config.VERIFY.SID }),
     });
     return fetch(`${config.SERVICES.auth.url}/reset`, {
       method: 'POST',

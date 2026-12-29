@@ -554,7 +554,6 @@ const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
         email,
         method,
         concealed: recovered.concealed,
-        destination: recovered?.destination,
       }));
       setInTransaction(false);
       setActiveView('reset');
@@ -612,7 +611,7 @@ const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
 const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
   const { colorMode } = useColorMode();
 
-  const { confirmUser, auth, setInTransaction } = useStore().authentication;
+  const { auth, setInTransaction } = useStore().authentication;
   const { reset: resetPassword, recover } = authentication;
 
   const [verifyError, setVerifyError] = useState(false);
@@ -623,9 +622,6 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
   const [pin, setPin] = useState('');
   const { t } = useTranslation();
 
-  // console.log({ options });
-  // console.log({ pin });
-
   const onSubmit = async e => {
     e.preventDefault();
 
@@ -635,7 +631,7 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
 
       setInTransaction(true);
 
-      const updated = await resetPassword(options.email, pin, password);
+      const updated = await resetPassword(options.email, pin, password, options.method);
       if (!updated) throw new Error('password error');
       //LOGIN USER SINCE THEY ALREADY COMPLETED AN MFA FOR THE FORGOT PASSWORD
       await auth(options.email, password, true);
