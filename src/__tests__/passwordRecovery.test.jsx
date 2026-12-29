@@ -139,3 +139,21 @@ test('an email failure still shows the usual error', async () => {
   await waitFor(() => expect(auth.setErrorToastMessage).toHaveBeenCalledWith('errors.recover'));
   expect(screen.queryByText('Email me the code')).toBeNull();
 });
+
+test.each(['initial', 'resend'])('%s refusal without email offers only agency help', async step => {
+  const send = vi.fn();
+  if (step === 'resend') {
+    words = translations.es;
+    send.mockResolvedValueOnce(sent);
+  }
+  vi.stubGlobal('fetch', send.mockResolvedValue(reply(403, { reason: 'phone_check_no_email' })));
+  requestCode(step === 'initial' ? 'sms' : 'call');
+  if (step === 'resend') fireEvent.click(await screen.findByText('resetPassword.resendCode'));
+  const message = await screen.findByRole('alert');
+  expect(message.textContent).toBe(step === 'initial'
+    ? 'For your safety, we cannot send a code to this phone. Please contact your transit agency.'
+    : 'Por su seguridad, no podemos enviar un código a este teléfono. Comuníquese con su agencia de transporte.');
+  expect(screen.queryByRole('button', { name: words.emailCode })).toBeNull();
+  expect(screen.getByRole('link').getAttribute('href')).toMatch(/^tel:/);
+  expect(auth.setInTransaction).toHaveBeenLastCalledWith(false);
+});

@@ -533,20 +533,26 @@ const CreateAccountOrLogin = ({
   );
 };
 
-const PhoneSendError = ({ refused, onEmail }) => {
+const PhoneSendError = ({ reason, onEmail }) => {
   const { t } = useTranslation();
+  const noEmail = reason === 'phone_check_no_email';
+  let message = t('forgotPassword.sendFailed');
+  if (noEmail) message = t('forgotPassword.phoneCheckNoEmail');
+  else if (reason === 'phone_check') message = t('forgotPassword.phoneCheck');
   const { display: phone, tel } = config.CALL_CENTER_PHONE || {};
   return (
     <Stack backgroundColor="#FFFFFF" color="#1A1A1A" border="2px solid #8A0000" p={4}
       spacing={3} fontSize="1rem" overflowWrap="anywhere">
       <Text role="alert" color="#1A1A1A">
-        {refused ? t('forgotPassword.phoneCheck') : t('forgotPassword.sendFailed')}
+        {message}
       </Text>
-      <Button type="button" onClick={onEmail} backgroundColor="#1A1A1A" color="#FFFFFF"
-        _hover={{ bg: '#333333' }} _active={{ bg: '#000000' }}
-        whiteSpace="normal" h="auto" py={3} lineHeight="normal" fontSize="inherit">
-        {t('forgotPassword.emailCode')}
-      </Button>
+      {!noEmail && (
+        <Button type="button" onClick={onEmail} backgroundColor="#1A1A1A" color="#FFFFFF"
+          _hover={{ bg: '#333333' }} _active={{ bg: '#000000' }}
+          whiteSpace="normal" h="auto" py={3} lineHeight="normal" fontSize="inherit">
+          {t('forgotPassword.emailCode')}
+        </Button>
+      )}
       {phone && tel ? (
         <Text as="a" color="#1A1A1A" textDecoration="underline" href={`tel:${tel}`}>
           {t('forgotPassword.callAgency', { phone })}
@@ -569,7 +575,7 @@ function useRecoveryCode(email, onSent, onEmailError) {
       onSent(method);
     } catch (error) {
       if (method === 'sms' || method === 'call') {
-        setFailure({ refused: error?.statusCode === 403 && error?.reason === 'phone_check' });
+        setFailure({ reason: error?.statusCode === 403 ? error.reason : undefined });
       } else {
         setFailure(null);
         onEmailError();
@@ -580,7 +586,7 @@ function useRecoveryCode(email, onSent, onEmailError) {
   };
 
   const notice = failure && (
-    <PhoneSendError refused={failure.refused} onEmail={() => send('email')} />
+    <PhoneSendError reason={failure.reason} onEmail={() => send('email')} />
   );
   return { send, notice };
 }
