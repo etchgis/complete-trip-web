@@ -40,7 +40,7 @@ import { observer } from 'mobx-react-lite';
 import { useStore } from '../../context/RootStore';
 import useTranslation from '../../models/useTranslation';
 import { validators } from '../../utils/validators';
-import { use } from 'chai';
+import config from '../../config';
 // import PinInput from './PinInput';
 
 const { hasLowerCase, hasNumber, hasUpperCase } = validators;
@@ -533,37 +533,75 @@ const CreateAccountOrLogin = ({
   );
 };
 
+const PhoneSendError = ({ refused, onEmail }) => {
+  const { t } = useTranslation();
+  const { display: phone, tel } = config.CALL_CENTER_PHONE || {};
+  return (
+    <Stack backgroundColor="#FFFFFF" color="#1A1A1A" border="2px solid #8A0000" p={4}
+      spacing={3} fontSize="1rem" overflowWrap="anywhere">
+      <Text role="alert" color="#1A1A1A">
+        {refused ? t('forgotPassword.phoneCheck') : t('forgotPassword.sendFailed')}
+      </Text>
+      <Button type="button" onClick={onEmail} backgroundColor="#1A1A1A" color="#FFFFFF"
+        _hover={{ bg: '#333333' }} _active={{ bg: '#000000' }}
+        whiteSpace="normal" h="auto" py={3} lineHeight="normal" fontSize="inherit">
+        {t('forgotPassword.emailCode')}
+      </Button>
+      {phone && tel ? (
+        <Text as="a" color="#1A1A1A" textDecoration="underline" href={`tel:${tel}`}>
+          {t('forgotPassword.callAgency', { phone })}
+        </Text>
+      ) : null}
+    </Stack>
+  );
+};
+
+function useRecoveryCode(email, onSent, onEmailError) {
+  const { setInTransaction } = useStore().authentication;
+  const [failure, setFailure] = useState(null);
+
+  const send = async method => {
+    setInTransaction(true);
+    try {
+      const result = await authentication.recover(email, method);
+      if (!result?.concealed) throw new Error('Missing recovery response');
+      setFailure(null);
+      onSent(method);
+    } catch (error) {
+      if (method === 'sms' || method === 'call') {
+        setFailure({ refused: error?.statusCode === 403 && error?.reason === 'phone_check' });
+      } else {
+        setFailure(null);
+        onEmailError();
+      }
+    } finally {
+      setInTransaction(false);
+    }
+  };
+
+  const notice = failure && (
+    <PhoneSendError refused={failure.refused} onEmail={() => send('email')} />
+  );
+  return { send, notice };
+}
+
 const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
   const { colorMode } = useColorMode();
-  const { recover } = authentication;
-  const { setInTransaction, setErrorToastMessage } = useStore().authentication;
+  const { setErrorToastMessage } = useStore().authentication;
   const [method, setMethod] = useState('');
   const [email, setEmail] = useState('');
   const { t } = useTranslation();
 
-  const onSubmit = async e => {
+  const { send, notice } = useRecoveryCode(email, channel => {
+    setForgotOptions({ email, method: channel });
+    setActiveView('reset');
+  }, () => setErrorToastMessage(t('errors.recover')));
+
+  const onSubmit = e => {
     e.preventDefault();
-    setInTransaction(true);
-    try {
-      console.log({ method });
-      const recovered = await recover(email, method);
-      if (!recovered || !recovered.concealed)
-        throw new Error();
-      setForgotOptions(current => ({
-        ...current,
-        email,
-        method,
-        concealed: recovered.concealed,
-      }));
-      setInTransaction(false);
-      setActiveView('reset');
-    } catch (error) {
-      console.log('error', error);
-      setErrorToastMessage(t('errors.recover'));
-      setInTransaction(false);
-      return;
-    }
+    send(method);
   };
+
   return (
     <Stack spacing={4} as="form" onSubmit={onSubmit}>
       <FormControl isRequired>
@@ -593,6 +631,7 @@ const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
       <Button variant={'brand'} type="submit">
         {t('forgotPassword.sendCode')}
       </Button>
+      {notice}
       <Button
         variant={'link'}
         color={colorMode === 'light' ? 'brandDark' : 'white'}
@@ -611,8 +650,9 @@ const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
 const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
   const { colorMode } = useColorMode();
 
-  const { auth, setInTransaction } = useStore().authentication;
-  const { reset: resetPassword, recover } = authentication;
+  const { auth, setInTransaction, setErrorToastMessage } = useStore().authentication;
+  const { reset: resetPassword } = authentication;
+  const [method, setMethod] = useState(options.method);
 
   const [verifyError, setVerifyError] = useState(false);
   const [password, setPassword] = useState('');
@@ -621,6 +661,12 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
   const [passwordsDontMatch, setPasswordsDontMatch] = useState(false);
   const [pin, setPin] = useState('');
   const { t } = useTranslation();
+
+  const { send, notice } = useRecoveryCode(options.email, channel => {
+    setMethod(channel);
+    setPin('');
+    setVerifyError(false);
+  }, () => setErrorToastMessage(t('errors.recover')));
 
   const onSubmit = async e => {
     e.preventDefault();
@@ -631,7 +677,7 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
 
       setInTransaction(true);
 
-      const updated = await resetPassword(options.email, pin, password, options.method);
+      const updated = await resetPassword(options.email, pin, password, method);
       if (!updated) throw new Error('password error');
       //LOGIN USER SINCE THEY ALREADY COMPLETED AN MFA FOR THE FORGOT PASSWORD
       await auth(options.email, password, true);
@@ -679,17 +725,15 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
       </FormControl>
       <Button
         variant={'link'}
-        color="gray.600"
-        onClick={async () => {
-          setInTransaction(true);
-          const recovered = await recover(options.email, options.method);
-          if (!recovered || !recovered.concealed)
-            console.log('error with recover');
-          setInTransaction(false);
-        }}
+        color={colorMode === 'dark' ? '#FFFFFF' : '#1A1A1A'}
+        whiteSpace="normal"
+        h="auto"
+        type="button"
+        onClick={() => send(method)}
       >
         {t('resetPassword.resendCode')}
       </Button>
+      {notice}
       {verifyError ? (
         <Text color="red.500">{t('resetPassword.invalidCode')}</Text>
       ) : (

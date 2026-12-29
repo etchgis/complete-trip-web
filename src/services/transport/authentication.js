@@ -353,14 +353,12 @@ const authentication = {
       },
     })
       .then(async response => {
-        const json = await response.json();
-        if (response.status === 200) {
-          return json;
-        }
-        throw json?.message || json?.error.reason;
-      })
-      .catch(err => {
-        throw err;
+        const json = await response.json().catch(() => null);
+        if (response.status === 200) return json;
+        throw Object.assign(new Error(json?.message || json?.error?.message || 'Unknown error'), {
+          statusCode: response.status,
+          reason: json?.reason ?? json?.error?.reason,
+        });
       });
   },
 

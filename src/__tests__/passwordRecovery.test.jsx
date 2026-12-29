@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ChakraProvider } from '@chakra-ui/react';
+import { ChakraProvider, DarkMode } from '@chakra-ui/react';
+import genLocales from '../models/locales';
 import { LoginRegister } from '../components/LoginRegister/LoginRegister';
 
 vi.mock('../config', () => ({ default: {
+  CALL_CENTER_PHONE: { display: '555-555-0123', tel: '+15555550123' },
   SERVICES: { auth: { url: '/auth' } }, VERIFY: { SID: 'test' },
 } }));
 vi.mock('../components/Shared/VerifyPin', () => ({ VerifyPin: () => null }));
@@ -15,10 +17,16 @@ const auth = { setError: vi.fn(), auth: vi.fn(), setInTransaction: vi.fn(), setE
 vi.mock('../context/RootStore', () => ({
   useStore: () => ({ authentication: auth, uiStore: {} }),
 }));
-vi.mock('../models/useTranslation', () => ({ default: () => ({ t: key => key }) }));
+const translations = genLocales().forgotPassword;
+let words = translations.en;
+vi.mock('../models/useTranslation', () => ({ default: () => ({
+  t: (key, options) => key.startsWith('forgotPassword.')
+    ? words[key.split('.')[1]]?.replace('%{phone}', options?.phone) : key,
+}) }));
 
 afterEach(() => {
   cleanup();
+  words = translations.en;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -27,13 +35,14 @@ const reply = (status, body) => ({ status, json: async () => body });
 const sent = reply(200, { concealed: '***' });
 const bodyAt = index => JSON.parse(fetch.mock.calls.at(index)[1].body);
 
-function requestCode(method) {
-  render(<ChakraProvider><LoginRegister /></ChakraProvider>);
+function requestCode(method, dark = false) {
+  const form = <LoginRegister />;
+  render(<ChakraProvider>{dark ? <DarkMode>{form}</DarkMode> : form}</ChakraProvider>);
   fireEvent.click(screen.getByText('loginWizard.login'));
   fireEvent.click(screen.getByTestId('forgot-password-link'));
   fireEvent.change(document.querySelector('input[type=email]'), { target: { value: 'rider@example.com' } });
-  fireEvent.click(screen.getByText('forgotPassword.' + method));
-  fireEvent.click(screen.getByText('forgotPassword.sendCode'));
+  fireEvent.click(screen.getByText(words[method]));
+  fireEvent.click(screen.getByText(words.sendCode));
 }
 
 async function finishReset(method) {
@@ -57,4 +66,76 @@ test.each(['sms', 'call', 'email'])('resets with the typed %s code after a conce
   requestCode(method);
   expect(bodyAt(0).mfa).toBe(method);
   await finishReset(method);
+});
+
+const refused = reply(403, { reason: 'phone_check', error: { reason: 'Forbidden' } });
+const safety = 'For your safety, we cannot send a code to this phone. Get your code by email instead.';
+const failed = 'We could not send your code. Please try again, or get your code by email.';
+
+test.each(['initial', 'resend'])('%s phone failure offers a working email reset', async step => {
+  const send = vi.fn();
+  if (step === 'resend') send.mockResolvedValueOnce(sent);
+  vi.stubGlobal('fetch', send.mockResolvedValueOnce(refused).mockResolvedValue(sent));
+  requestCode(step === 'initial' ? 'sms' : 'call');
+  if (step === 'resend') fireEvent.click(await screen.findByText('resetPassword.resendCode'));
+  expect((await screen.findByRole('alert')).textContent).toContain(safety);
+  const link = screen.getByRole('link', { name: 'Call your transit agency: 555-555-0123' });
+  expect(link.getAttribute('href')).toBe('tel:+15555550123');
+  expect(auth.setInTransaction).toHaveBeenLastCalledWith(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Email me the code' }));
+  expect(bodyAt(-1).mfa).toBe('email');
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  await finishReset('email');
+});
+
+test.each(['Twilio error', 'slow response'])('%s shows the send failure and allows email', async cause => {
+  const send = vi.fn().mockImplementationOnce(async () => {
+    if (cause === 'slow response') {
+      await new Promise(resolve => setTimeout(resolve, 30));
+      throw new Error('Timeout');
+    }
+    return reply(503, { error: { message: 'Unavailable' } });
+  }).mockResolvedValue(sent);
+  vi.stubGlobal('fetch', send);
+  requestCode('call');
+  expect((await screen.findByRole('alert')).textContent).toContain(failed);
+  fireEvent.click(screen.getByText('Email me the code'));
+  await finishReset('email');
+});
+
+test('Spanish fallback stays readable in dark mode', async () => {
+  words = translations.es;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(refused));
+  requestCode('call', true);
+  const message = await screen.findByRole('alert');
+  expect(message.textContent).toBe('Por su seguridad, no podemos enviar un código a este teléfono. Reciba su código por correo electrónico.');
+  const link = screen.getByRole('link', { name: 'Llame a su agencia de transporte: 555-555-0123' });
+  const button = screen.getByRole('button', { name: 'Envíeme el código por correo electrónico' });
+  expect(getComputedStyle(message).color).toBe('rgb(26, 26, 26)');
+  expect(getComputedStyle(link).color).toBe('rgb(26, 26, 26)');
+  // White on #595959 has a contrast ratio of 7:1. Each channel must be at most 89.
+  const channels = getComputedStyle(button).backgroundColor.match(/\d+/g).map(Number);
+  expect(channels).toHaveLength(3);
+  expect(Math.max(...channels)).toBeLessThanOrEqual(89);
+  expect(getComputedStyle(button).color).toBe('rgb(255, 255, 255)');
+  expect(getComputedStyle(message.parentElement).backgroundColor).toBe('rgb(255, 255, 255)');
+  expect(getComputedStyle(message.parentElement).border.toLowerCase()).toBe('2px solid #8a0000');
+});
+
+test('a different 403 during a resend uses the general wording', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(sent)
+    .mockResolvedValueOnce(reply(403, { reason: 'other' })).mockResolvedValue(sent));
+  requestCode('sms');
+  fireEvent.click(await screen.findByText('resetPassword.resendCode'));
+  expect((await screen.findByRole('alert')).textContent).toContain(failed);
+  fireEvent.click(screen.getByText('Email me the code'));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  await finishReset('email');
+});
+
+test('an email failure still shows the usual error', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(refused));
+  requestCode('email');
+  await waitFor(() => expect(auth.setErrorToastMessage).toHaveBeenCalledWith('errors.recover'));
+  expect(screen.queryByText('Email me the code')).toBeNull();
 });
