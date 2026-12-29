@@ -567,17 +567,16 @@ function useRecoveryCode(email, onSent, onEmailError) {
   const [failure, setFailure] = useState(null);
 
   const send = async method => {
+    setFailure(null);
     setInTransaction(true);
     try {
       const result = await authentication.recover(email, method);
       if (!result?.concealed) throw new Error('Missing recovery response');
-      setFailure(null);
       onSent(method);
     } catch (error) {
       if (method === 'sms' || method === 'call') {
         setFailure({ reason: error?.statusCode === 403 ? error.reason : undefined });
       } else {
-        setFailure(null);
         onEmailError();
       }
     } finally {

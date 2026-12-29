@@ -84,7 +84,8 @@ test.each(['initial', 'resend'])('%s phone failure offers a working email reset'
   expect(auth.setInTransaction).toHaveBeenLastCalledWith(false);
   fireEvent.click(screen.getByRole('button', { name: 'Email me the code' }));
   expect(bodyAt(-1).mfa).toBe('email');
-  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  await waitFor(() => expect(auth.setInTransaction).toHaveBeenLastCalledWith(false));
+  expect(screen.queryByRole('alert')).toBeNull();
   await finishReset('email');
 });
 
@@ -129,7 +130,8 @@ test('a different 403 during a resend uses the general wording', async () => {
   fireEvent.click(await screen.findByText('resetPassword.resendCode'));
   expect((await screen.findByRole('alert')).textContent).toContain(failed);
   fireEvent.click(screen.getByText('Email me the code'));
-  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  await waitFor(() => expect(auth.setInTransaction).toHaveBeenLastCalledWith(false));
+  expect(screen.queryByRole('alert')).toBeNull();
   await finishReset('email');
 });
 
@@ -156,4 +158,28 @@ test.each(['initial', 'resend'])('%s refusal without email offers only agency he
   expect(screen.queryByRole('button', { name: words.emailCode })).toBeNull();
   expect(screen.getByRole('link').getAttribute('href')).toMatch(/^tel:/);
   expect(auth.setInTransaction).toHaveBeenLastCalledWith(false);
+});
+
+test.each(['initial', 'resend', 'email'])('%s retry clears the alert while the send is pending', async step => {
+  const send = vi.fn();
+  if (step === 'resend') send.mockResolvedValueOnce(sent);
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  vi.stubGlobal('fetch', send.mockResolvedValueOnce(refused).mockReturnValueOnce(pending));
+  requestCode('sms');
+  if (step === 'resend') fireEvent.click(await screen.findByText('resetPassword.resendCode'));
+  const original = await screen.findByRole('alert');
+  expect(original.textContent).toBe(safety);
+  const retry = { initial: words.sendCode, resend: 'resetPassword.resendCode', email: words.emailCode };
+  fireEvent.click(screen.getByText(retry[step]));
+  expect(bodyAt(-1).mfa).toBe(step === 'email' ? 'email' : 'sms');
+  expect(screen.queryByRole('alert')).toBeNull();
+  finish(refused);
+  if (step === 'email') {
+    await waitFor(() => expect(auth.setErrorToastMessage).toHaveBeenCalledWith('errors.recover'));
+  } else {
+    const repeated = await screen.findByRole('alert');
+    expect(repeated.textContent).toBe(safety);
+    expect(repeated).not.toBe(original);
+  }
 });
