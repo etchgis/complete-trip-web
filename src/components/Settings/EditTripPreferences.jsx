@@ -13,7 +13,6 @@ import ServiceAnimalToggle from './Accessibility/ServiceAnimalToggle.jsx';
 import WheelchairToggle from './Accessibility/WheelchairToggle.jsx';
 import config from '../../config';
 import { observer } from 'mobx-react-lite';
-import { toJS } from 'mobx';
 import { useState } from 'react';
 import { useStore } from '../../context/RootStore';
 import useTranslation from '../../models/useTranslation.js';
@@ -21,8 +20,6 @@ import useTranslation from '../../models/useTranslation.js';
 export const EditTripPreferences = observer(() => {
   const { user, updateUserProfile } = useStore().authentication;
   const preferences = user?.profile?.preferences || {};
-
-  console.log('preferences', toJS(preferences));
 
   const [modes, setModes] = useState(preferences?.modes || []);
 

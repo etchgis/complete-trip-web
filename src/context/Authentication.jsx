@@ -104,8 +104,6 @@ class Authentication {
           language: user?.language || 'en',
         },
       };
-      console.log({ user });
-      console.log({ profile });
       authentication
         .register(
           user.email,
@@ -171,7 +169,6 @@ class Authentication {
       authentication
         .confirm(config.VERIFY.SID, to, code)
         .then(result => {
-          console.log('result', result);
           if (!result || !result.valid) throw new Error('Invalid code.');
           runInAction(() => {
             this.error = null;
@@ -299,7 +296,6 @@ class Authentication {
         console.log('[auth-store] auth with email and password');
         const user = await this.login(email, password);
         if (user) {
-          console.log({ user });
           if (user?.profile?.onboarded && !forgot) {
             console.log(
               '[auth-store] auth email password onboarded = true && forgot = false -- forcing MFA'
@@ -605,7 +601,6 @@ class Authentication {
         .then(result => {
           runInAction(() => {
             this.user.profile = result?.profile;
-            console.log({ result });
             this.rootStore.preferences.hydrate(result?.profile); //needed for the trip store
           });
           resolve(profile);

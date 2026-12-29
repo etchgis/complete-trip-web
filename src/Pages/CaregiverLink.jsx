@@ -59,14 +59,9 @@ const CaregiverLink = observer(() => {
     // eslint-disable-next-line
   }, [loggedIn, searchParams]);
 
-  useEffect(() => {
-    console.log('[debug]', inviteCode);
-  }, [inviteCode]);
-
   const updateHandler = async status => {
     console.log('[caregiver-link] - udpateHandler');
     console.log(`[caregiver-link] ${status}`);
-    console.log(inviteCode);
 
     try {
       const validCaregiver = await validInvitedCaregiver(user?.email);

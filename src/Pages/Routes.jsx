@@ -1,5 +1,5 @@
 import { Navigate, Routes as ReactRoutes, Route, useSearchParams } from 'react-router-dom';
-import { toJS, trace } from 'mobx';
+import { trace } from 'mobx';
 
 import CaregiverLink from './CaregiverLink';
 import Gleap from 'gleap';
@@ -84,10 +84,6 @@ export const Routes = observer(() => {
         try {
           await auth(); //any errors will be handled by auth()
           setUI({ language: user?.profile?.preferences?.language || 'en' });
-          if (user?.profile) {
-            const _user = toJS(user);
-            if (debug) console.log({ _user });
-          }
         } catch (error) {
           console.log(error); //TODO what happens here? Does the errorToastMessage show?
         }

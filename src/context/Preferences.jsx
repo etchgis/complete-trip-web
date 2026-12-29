@@ -99,7 +99,6 @@ class Preferences {
       ...profile,
       preferences: this.getAll(),
     };
-    console.log('{preferences.updateProfile}', update);
     this.rootStore.authentication.updateUserProfile(update);
   };
 

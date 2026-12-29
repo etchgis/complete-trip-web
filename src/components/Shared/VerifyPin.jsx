@@ -44,8 +44,7 @@ export const VerifyPin = observer(
                 }
                 if (channel === 'email') {
                   try {
-                    const newUser = await registerUser(stagedUser);
-                    console.log({ newUser });
+                    await registerUser(stagedUser);
                     if (setActiveView) setActiveView('login');
                     if (setLoginMessage)
                       setLoginMessage(t('loginWizard.accountCreated'));
@@ -58,7 +57,6 @@ export const VerifyPin = observer(
                   });
                   try {
                     const updated = await updateUserProfile(profile);
-                    console.log(updated);
                     if (!updated || updated.error) {
                       return false;
                     }

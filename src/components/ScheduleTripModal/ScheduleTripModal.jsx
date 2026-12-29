@@ -989,7 +989,6 @@ const Second = observer(({ setStep, trip, setSelectedTrip }) => {
 const Third = observer(({ setStep, setSelectedTrip, selectedTrip }) => {
   const { trip } = useStore();
   const { t } = useTranslation();
-  console.log('[schedule trip modal] Third\n', { trip });
   const { setKeyboardType } = useStore().uiStore;
 
   useEffect(() => {
