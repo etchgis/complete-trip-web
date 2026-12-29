@@ -159,6 +159,9 @@ test.each(['sms', 'call'])('%s immediately offers email and resets by email', as
   expect(bodyAt(-1).mfa).toBe('email');
   await waitFor(() => expect(auth.setInTransaction).toHaveBeenLastCalledWith(false));
   expect(screen.queryByText(message)).toBeNull();
+  const confirmation = method === 'call'
+    ? 'Enviamos un código a su correo electrónico.' : 'We sent a code to your email.';
+  expect((await screen.findByText(confirmation)).getAttribute('role')).toBe('status');
   await finishReset('email');
 });
 
@@ -167,6 +170,7 @@ test.each(['email', 'sms'])('%s without an agency contact', async method => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sent));
   requestCode(method);
   await screen.findByText('resetPassword.message');
+  expect(screen.queryByText('We sent a code to your email.')).toBeNull();
   expect(screen.queryByRole('link')).toBeNull();
   expect(Boolean(screen.queryByText(words.emailCode))).toBe(method === 'sms');
 });
@@ -188,9 +192,43 @@ test.each(['initial', 'resend', 'email'])('%s retry clears the alert while the s
   finish(refused);
   if (step === 'email') {
     await waitFor(() => expect(auth.setErrorToastMessage).toHaveBeenCalledWith('errors.recover'));
+    expect(screen.queryByText('We sent a code to your email.')).toBeNull();
   } else {
     const repeated = await screen.findByRole('alert');
     expect(repeated.textContent).toBe(failed);
     expect(repeated).not.toBe(original);
   }
+});
+
+test('email after a phone failure confirms once and clears as soon as a resend starts', async () => {
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(refused).mockResolvedValueOnce(sent).mockReturnValueOnce(pending));
+  requestCode('call', true);
+  fireEvent.click(await screen.findByText(words.emailCode));
+  const confirmation = 'We sent a code to your email.';
+  const line = await screen.findByText(confirmation);
+  expect(line.getAttribute('role')).toBe('status');
+  expect(getComputedStyle(line).backgroundColor).toBe('rgb(255, 255, 255)');
+  fireEvent.click(screen.getByText('resetPassword.resendCode'));
+  expect(screen.queryByText(confirmation)).toBeNull();
+  finish(refused);
+  await waitFor(() => expect(auth.setErrorToastMessage).toHaveBeenCalledWith('errors.recover'));
+  expect(screen.queryByText(confirmation)).toBeNull();
+});
+
+test('an older email response cannot confirm a newer failed request', async () => {
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(sent).mockReturnValueOnce(pending).mockResolvedValueOnce(refused));
+  requestCode('sms');
+  fireEvent.click(await screen.findByText(words.emailCode));
+  expect(screen.queryByText('We sent a code to your email.')).toBeNull();
+  fireEvent.click(screen.getByText('resetPassword.resendCode'));
+  await screen.findByRole('alert');
+  finish(sent);
+  await pending;
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(screen.queryByText('We sent a code to your email.')).toBeNull();
+  expect(screen.getByRole('alert')).toBeTruthy();
 });

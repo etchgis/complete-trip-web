@@ -497,6 +497,7 @@ export default function genLocales() {
         emailHelp: 'Did not get a code? Get it by email.',
         sendFailed: 'We could not send your code. Please try again, or get your code by email.',
         emailCode: 'Email me the code',
+        emailSent: 'We sent a code to your email.',
         callAgency: 'Call your transit agency: %{phone}',
         message: `In order to reset your password, a code will need to be sent to the email or device registered with us.`,
         codeOptions: 'How would you like to receive the code?',
@@ -509,6 +510,7 @@ export default function genLocales() {
         emailHelp: '¿No recibió un código? Recíbalo por correo electrónico.',
         sendFailed: 'No pudimos enviar su código. Inténtelo de nuevo o reciba su código por correo electrónico.',
         emailCode: 'Envíeme el código por correo electrónico',
+        emailSent: 'Enviamos un código a su correo electrónico.',
         callAgency: 'Llame a su agencia de transporte: %{phone}',
         message: `Para restablecer su contraseña, deberá enviar un código al correo electrónico o al dispositivo registrado con nosotros.`, //✅
         codeOptions: '¿Cómo le gustaría recibir el código?',

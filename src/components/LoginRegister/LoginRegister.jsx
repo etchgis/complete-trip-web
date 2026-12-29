@@ -33,7 +33,7 @@ import {
   ViewOffIcon,
   WarningTwoIcon,
 } from '@chakra-ui/icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { VerifyPin } from '../Shared/VerifyPin';
 import { authentication } from '../../services/transport';
@@ -570,29 +570,36 @@ const PhoneHelp = ({ failure, onEmail, codeScreen = false }) => {
   );
 };
 
-function useRecoveryCode(email, onSent, onEmailError) {
+function useRecoveryCode(email, onSent, onEmailError, initialEmailSent = false) {
   const { setInTransaction } = useStore().authentication;
   const [failure, setFailure] = useState(false);
 
-  const send = async method => {
+  const [emailSent, setEmailSent] = useState(initialEmailSent);
+  const latest = useRef(0);
+  const send = async (method, fallback = false) => {
+    const request = ++latest.current;
+    setEmailSent(false);
     setFailure(false);
     setInTransaction(true);
     try {
       const result = await authentication.recover(email, method);
+      if (request !== latest.current) return;
       if (!result?.concealed) throw new Error('Missing recovery response');
-      onSent(method);
+      setEmailSent(fallback);
+      onSent(method, fallback);
     } catch (error) {
+      if (request !== latest.current) return;
       if (method === 'sms' || method === 'call') {
         setFailure(true);
       } else {
         onEmailError();
       }
     } finally {
-      setInTransaction(false);
+      if (request === latest.current) setInTransaction(false);
     }
   };
 
-  return { send, failure };
+  return { send, failure, emailSent, setEmailSent, sendEmail: () => send('email', true) };
 }
 
 const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
@@ -602,8 +609,8 @@ const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
   const [email, setEmail] = useState('');
   const { t } = useTranslation();
 
-  const { send, failure } = useRecoveryCode(email, channel => {
-    setForgotOptions({ email, method: channel });
+  const { send, failure, sendEmail } = useRecoveryCode(email, (channel, emailSent) => {
+    setForgotOptions({ email, method: channel, emailSent });
     setActiveView('reset');
   }, () => setErrorToastMessage(t('errors.recover')));
 
@@ -641,7 +648,7 @@ const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
       <Button variant={'brand'} type="submit">
         {t('forgotPassword.sendCode')}
       </Button>
-      {failure && <PhoneHelp failure onEmail={() => send('email')} />}
+      {failure && <PhoneHelp failure onEmail={sendEmail} />}
       <Button
         variant={'link'}
         color={colorMode === 'light' ? 'brandDark' : 'white'}
@@ -654,6 +661,17 @@ const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
         {t('global.cancel')}
       </Button>
     </Stack>
+  );
+};
+
+const EmailSent = () => {
+  const { t } = useTranslation();
+  const [ready, setReady] = useState(false);
+  useEffect(() => { setReady(true); }, []);
+  return (
+    <Text role="status" aria-live="polite" fontSize="1.125rem" color="#14532D" backgroundColor="#FFFFFF">
+      {ready && t('forgotPassword.emailSent')}
+    </Text>
   );
 };
 
@@ -672,14 +690,15 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
   const [pin, setPin] = useState('');
   const { t } = useTranslation();
 
-  const { send, failure } = useRecoveryCode(options.email, channel => {
+  const { send, failure, sendEmail, emailSent, setEmailSent } = useRecoveryCode(options.email, channel => {
     setMethod(channel);
     setPin('');
     setVerifyError(false);
-  }, () => setErrorToastMessage(t('errors.recover')));
+  }, () => setErrorToastMessage(t('errors.recover')), options.emailSent);
 
   const onSubmit = async e => {
     e.preventDefault();
+    setEmailSent(false);
 
     try {
       if (password !== password2) return setPasswordsDontMatch(true);
@@ -707,7 +726,7 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
         {t('resetPassword.message')}
       </Text>
       {(method === 'sms' || method === 'call') && (
-        <PhoneHelp codeScreen failure={failure} onEmail={() => send('email')} />
+        <PhoneHelp codeScreen failure={failure} onEmail={sendEmail} />
       )}
       <FormControl isRequired>
         <Center flexDirection={'column'}>
@@ -746,6 +765,7 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
       >
         {t('resetPassword.resendCode')}
       </Button>
+      {emailSent && <EmailSent />}
       {verifyError ? (
         <Text color="red.500">{t('resetPassword.invalidCode')}</Text>
       ) : (
