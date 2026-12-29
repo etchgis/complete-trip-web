@@ -494,8 +494,7 @@ export default function genLocales() {
 
     forgotPassword: {
       en: {
-        phoneCheckNoEmail: 'For your safety, we cannot send a code to this phone. Please contact your transit agency.',
-        phoneCheck: 'For your safety, we cannot send a code to this phone. Get your code by email instead.',
+        emailHelp: 'Did not get a code? Get it by email.',
         sendFailed: 'We could not send your code. Please try again, or get your code by email.',
         emailCode: 'Email me the code',
         callAgency: 'Call your transit agency: %{phone}',
@@ -507,8 +506,7 @@ export default function genLocales() {
         sendCode: 'Send Code',
       },
       es: {
-        phoneCheckNoEmail: 'Por su seguridad, no podemos enviar un código a este teléfono. Comuníquese con su agencia de transporte.',
-        phoneCheck: 'Por su seguridad, no podemos enviar un código a este teléfono. Reciba su código por correo electrónico.',
+        emailHelp: '¿No recibió un código? Recíbalo por correo electrónico.',
         sendFailed: 'No pudimos enviar su código. Inténtelo de nuevo o reciba su código por correo electrónico.',
         emailCode: 'Envíeme el código por correo electrónico',
         callAgency: 'Llame a su agencia de transporte: %{phone}',
@@ -523,12 +521,12 @@ export default function genLocales() {
 
     resetPassword: {
       en: {
-        message: `Type in the 6-digit code. The code can also be pasted in the first box.`,
+        message: `Please enter your 6 digit code.`,
         resendCode: 'Send Another Code',
         invalidCode: 'Invalid Code',
       },
       es: {
-        message: `Escriba el código de 6 dígitos. El código también se puede pegar en el primer cuadro.`,
+        message: `Ingrese su código de 6 dígitos.`,
         resendCode: 'Enviar otro código',
         invalidCode: 'Código inválido',
       },

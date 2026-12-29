@@ -1,5 +1,6 @@
 import {
   Box,
+  VisuallyHidden,
   Button,
   Center,
   Checkbox,
@@ -533,29 +534,36 @@ const CreateAccountOrLogin = ({
   );
 };
 
-const PhoneSendError = ({ reason, onEmail }) => {
+const PhoneHelp = ({ failure, onEmail, codeScreen = false }) => {
   const { t } = useTranslation();
-  const noEmail = reason === 'phone_check_no_email';
-  let message = t('forgotPassword.sendFailed');
-  if (noEmail) message = t('forgotPassword.phoneCheckNoEmail');
-  else if (reason === 'phone_check') message = t('forgotPassword.phoneCheck');
   const { display: phone, tel } = config.CALL_CENTER_PHONE || {};
+  const contact = phone && tel ? t('forgotPassword.callAgency', { phone }) : '';
+  const prompt = t('forgotPassword.emailHelp');
+  const label = t('forgotPassword.emailCode');
+  const [ready, setReady] = useState(false);
+  // Mount the live region before adding its contents so screen readers announce the change.
+  useEffect(() => { setReady(true); }, []);
   return (
-    <Stack backgroundColor="#FFFFFF" color="#1A1A1A" border="2px solid #8A0000" p={4}
-      spacing={3} fontSize="1rem" overflowWrap="anywhere">
-      <Text role="alert" color="#1A1A1A">
-        {message}
-      </Text>
-      {!noEmail && (
-        <Button type="button" onClick={onEmail} backgroundColor="#1A1A1A" color="#FFFFFF"
-          _hover={{ bg: '#333333' }} _active={{ bg: '#000000' }}
-          whiteSpace="normal" h="auto" py={3} lineHeight="normal" fontSize="inherit">
-          {t('forgotPassword.emailCode')}
-        </Button>
+    <Stack backgroundColor="#FFFFFF" color="#000000" border={failure ? '2px solid #8A0000' : '2px solid #000000'} p={4}
+      spacing={3} fontSize="1.125rem" overflowWrap="anywhere">
+      {failure && <Text role="alert" color="#1A1A1A">{t('forgotPassword.sendFailed')}</Text>}
+      {codeScreen && (
+        <>
+          <Text>{prompt}</Text>
+          <VisuallyHidden aria-live="polite" aria-atomic="true">
+            {ready && [prompt, label, contact].filter(Boolean).join(' ')}
+          </VisuallyHidden>
+        </>
       )}
+      <Button type="button" onClick={onEmail} border="2px solid #000000"
+        backgroundColor={codeScreen ? '#FFFFFF' : '#1A1A1A'} color={codeScreen ? '#000000' : '#FFFFFF'}
+        _hover={{ bg: '#333333', color: '#FFFFFF' }} _active={{ bg: '#000000', color: '#FFFFFF' }}
+        whiteSpace="normal" h="auto" py={3} lineHeight="normal" fontSize="inherit">
+        {label}
+      </Button>
       {phone && tel ? (
         <Text as="a" color="#1A1A1A" textDecoration="underline" href={`tel:${tel}`}>
-          {t('forgotPassword.callAgency', { phone })}
+          {contact}
         </Text>
       ) : null}
     </Stack>
@@ -564,10 +572,10 @@ const PhoneSendError = ({ reason, onEmail }) => {
 
 function useRecoveryCode(email, onSent, onEmailError) {
   const { setInTransaction } = useStore().authentication;
-  const [failure, setFailure] = useState(null);
+  const [failure, setFailure] = useState(false);
 
   const send = async method => {
-    setFailure(null);
+    setFailure(false);
     setInTransaction(true);
     try {
       const result = await authentication.recover(email, method);
@@ -575,7 +583,7 @@ function useRecoveryCode(email, onSent, onEmailError) {
       onSent(method);
     } catch (error) {
       if (method === 'sms' || method === 'call') {
-        setFailure({ reason: error?.statusCode === 403 ? error.reason : undefined });
+        setFailure(true);
       } else {
         onEmailError();
       }
@@ -584,10 +592,7 @@ function useRecoveryCode(email, onSent, onEmailError) {
     }
   };
 
-  const notice = failure && (
-    <PhoneSendError reason={failure.reason} onEmail={() => send('email')} />
-  );
-  return { send, notice };
+  return { send, failure };
 }
 
 const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
@@ -597,7 +602,7 @@ const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
   const [email, setEmail] = useState('');
   const { t } = useTranslation();
 
-  const { send, notice } = useRecoveryCode(email, channel => {
+  const { send, failure } = useRecoveryCode(email, channel => {
     setForgotOptions({ email, method: channel });
     setActiveView('reset');
   }, () => setErrorToastMessage(t('errors.recover')));
@@ -636,7 +641,7 @@ const ForgotPasswordView = ({ setForgotOptions, setActiveView, hideModal }) => {
       <Button variant={'brand'} type="submit">
         {t('forgotPassword.sendCode')}
       </Button>
-      {notice}
+      {failure && <PhoneHelp failure onEmail={() => send('email')} />}
       <Button
         variant={'link'}
         color={colorMode === 'light' ? 'brandDark' : 'white'}
@@ -667,7 +672,7 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
   const [pin, setPin] = useState('');
   const { t } = useTranslation();
 
-  const { send, notice } = useRecoveryCode(options.email, channel => {
+  const { send, failure } = useRecoveryCode(options.email, channel => {
     setMethod(channel);
     setPin('');
     setVerifyError(false);
@@ -698,9 +703,12 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
 
   return (
     <Stack spacing={4} as="form" onSubmit={onSubmit}>
-      <Text fontWeight="bold" mx={0} mb={6}>
+      <Text fontWeight="bold" fontSize="1.125rem" mx={0} mb={6}>
         {t('resetPassword.message')}
       </Text>
+      {(method === 'sms' || method === 'call') && (
+        <PhoneHelp codeScreen failure={failure} onEmail={() => send('email')} />
+      )}
       <FormControl isRequired>
         <Center flexDirection={'column'}>
           <HStack mb={2}>
@@ -738,7 +746,6 @@ const ResetPasswordView = ({ options, setActiveView, hideModal }) => {
       >
         {t('resetPassword.resendCode')}
       </Button>
-      {notice}
       {verifyError ? (
         <Text color="red.500">{t('resetPassword.invalidCode')}</Text>
       ) : (

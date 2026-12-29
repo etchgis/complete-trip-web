@@ -2,6 +2,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ChakraProvider, DarkMode } from '@chakra-ui/react';
+import config from '../config';
 import genLocales from '../models/locales';
 import { LoginRegister } from '../components/LoginRegister/LoginRegister';
 
@@ -17,6 +18,7 @@ const auth = { setError: vi.fn(), auth: vi.fn(), setInTransaction: vi.fn(), setE
 vi.mock('../context/RootStore', () => ({
   useStore: () => ({ authentication: auth, uiStore: {} }),
 }));
+const testContacts = config.CALL_CENTER_PHONE;
 const translations = genLocales().forgotPassword;
 let words = translations.en;
 vi.mock('../models/useTranslation', () => ({ default: () => ({
@@ -26,6 +28,7 @@ vi.mock('../models/useTranslation', () => ({ default: () => ({
 
 afterEach(() => {
   cleanup();
+  config.CALL_CENTER_PHONE = testContacts;
   words = translations.en;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -68,8 +71,7 @@ test.each(['sms', 'call', 'email'])('resets with the typed %s code after a conce
   await finishReset(method);
 });
 
-const refused = reply(403, { reason: 'phone_check', error: { reason: 'Forbidden' } });
-const safety = 'For your safety, we cannot send a code to this phone. Get your code by email instead.';
+const refused = reply(403, {});
 const failed = 'We could not send your code. Please try again, or get your code by email.';
 
 test.each(['initial', 'resend'])('%s phone failure offers a working email reset', async step => {
@@ -78,7 +80,7 @@ test.each(['initial', 'resend'])('%s phone failure offers a working email reset'
   vi.stubGlobal('fetch', send.mockResolvedValueOnce(refused).mockResolvedValue(sent));
   requestCode(step === 'initial' ? 'sms' : 'call');
   if (step === 'resend') fireEvent.click(await screen.findByText('resetPassword.resendCode'));
-  expect((await screen.findByRole('alert')).textContent).toContain(safety);
+  expect((await screen.findByRole('alert')).textContent).toContain(failed);
   const link = screen.getByRole('link', { name: 'Call your transit agency: 555-555-0123' });
   expect(link.getAttribute('href')).toBe('tel:+15555550123');
   expect(auth.setInTransaction).toHaveBeenLastCalledWith(false);
@@ -109,7 +111,7 @@ test('Spanish fallback stays readable in dark mode', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(refused));
   requestCode('call', true);
   const message = await screen.findByRole('alert');
-  expect(message.textContent).toBe('Por su seguridad, no podemos enviar un código a este teléfono. Reciba su código por correo electrónico.');
+  expect(message.textContent).toBe('No pudimos enviar su código. Inténtelo de nuevo o reciba su código por correo electrónico.');
   const link = screen.getByRole('link', { name: 'Llame a su agencia de transporte: 555-555-0123' });
   const button = screen.getByRole('button', { name: 'Envíeme el código por correo electrónico' });
   expect(getComputedStyle(message).color).toBe('rgb(26, 26, 26)');
@@ -142,22 +144,31 @@ test('an email failure still shows the usual error', async () => {
   expect(screen.queryByText('Email me the code')).toBeNull();
 });
 
-test.each(['initial', 'resend'])('%s refusal without email offers only agency help', async step => {
-  const send = vi.fn();
-  if (step === 'resend') {
-    words = translations.es;
-    send.mockResolvedValueOnce(sent);
-  }
-  vi.stubGlobal('fetch', send.mockResolvedValue(reply(403, { reason: 'phone_check_no_email' })));
-  requestCode(step === 'initial' ? 'sms' : 'call');
-  if (step === 'resend') fireEvent.click(await screen.findByText('resetPassword.resendCode'));
-  const message = await screen.findByRole('alert');
-  expect(message.textContent).toBe(step === 'initial'
-    ? 'For your safety, we cannot send a code to this phone. Please contact your transit agency.'
-    : 'Por su seguridad, no podemos enviar un código a este teléfono. Comuníquese con su agencia de transporte.');
-  expect(screen.queryByRole('button', { name: words.emailCode })).toBeNull();
+test.each(['sms', 'call'])('%s immediately offers email and resets by email', async method => {
+  if (method === 'call') words = translations.es;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sent));
+  requestCode(method);
+  await screen.findByText('resetPassword.message');
+  const message = method === 'call'
+    ? '¿No recibió un código? Recíbalo por correo electrónico.'
+    : 'Did not get a code? Get it by email.';
+  expect(screen.getByText(message)).toBeTruthy();
+  await waitFor(() => expect(document.querySelector('[aria-live="polite"]')?.textContent).toContain(words.emailCode));
   expect(screen.getByRole('link').getAttribute('href')).toMatch(/^tel:/);
-  expect(auth.setInTransaction).toHaveBeenLastCalledWith(false);
+  fireEvent.click(screen.getByRole('button', { name: words.emailCode }));
+  expect(bodyAt(-1).mfa).toBe('email');
+  await waitFor(() => expect(auth.setInTransaction).toHaveBeenLastCalledWith(false));
+  expect(screen.queryByText(message)).toBeNull();
+  await finishReset('email');
+});
+
+test.each(['email', 'sms'])('%s without an agency contact', async method => {
+  config.CALL_CENTER_PHONE = undefined;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sent));
+  requestCode(method);
+  await screen.findByText('resetPassword.message');
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(Boolean(screen.queryByText(words.emailCode))).toBe(method === 'sms');
 });
 
 test.each(['initial', 'resend', 'email'])('%s retry clears the alert while the send is pending', async step => {
@@ -169,7 +180,7 @@ test.each(['initial', 'resend', 'email'])('%s retry clears the alert while the s
   requestCode('sms');
   if (step === 'resend') fireEvent.click(await screen.findByText('resetPassword.resendCode'));
   const original = await screen.findByRole('alert');
-  expect(original.textContent).toBe(safety);
+  expect(original.textContent).toBe(failed);
   const retry = { initial: words.sendCode, resend: 'resetPassword.resendCode', email: words.emailCode };
   fireEvent.click(screen.getByText(retry[step]));
   expect(bodyAt(-1).mfa).toBe(step === 'email' ? 'email' : 'sms');
@@ -179,7 +190,7 @@ test.each(['initial', 'resend', 'email'])('%s retry clears the alert while the s
     await waitFor(() => expect(auth.setErrorToastMessage).toHaveBeenCalledWith('errors.recover'));
   } else {
     const repeated = await screen.findByRole('alert');
-    expect(repeated.textContent).toBe(safety);
+    expect(repeated.textContent).toBe(failed);
     expect(repeated).not.toBe(original);
   }
 });

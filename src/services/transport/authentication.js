@@ -357,7 +357,6 @@ const authentication = {
         if (response.status === 200) return json;
         throw Object.assign(new Error(json?.message || json?.error?.message || 'Unknown error'), {
           statusCode: response.status,
-          reason: json?.reason ?? json?.error?.reason,
         });
       });
   },
