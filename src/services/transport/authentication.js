@@ -43,7 +43,6 @@ const authentication = {
         if (response.status === 200) {
           return json;
         }
-        console.log({ json });
         throw json?.message || json?.error.reason;
       })
       .catch(err => {
@@ -87,7 +86,6 @@ const authentication = {
         if (response.status === 200) {
           return json;
         }
-        console.log({ json });
         throw json?.error;
       })
       .catch(err => {
@@ -96,10 +94,6 @@ const authentication = {
   },
 
   register(email, phone, organization, password, profile) {
-    console.log(`\n----------\n{services-transport-auth} registering user`);
-    console.log({ email, phone, organization, password, profile });
-    console.log(`\n----------\n{services-transport-auth} registering user`);
-
     return fetch(`${config.SERVICES.auth.url}/register`, {
       method: 'POST',
       body: JSON.stringify({
@@ -161,7 +155,6 @@ const authentication = {
   },
 
   confirm(sid, to, code) {
-    console.log({ sid, to, code });
     return fetch(`${config.SERVICES.auth.url}/confirm`, {
       method: 'POST',
       body: JSON.stringify({
@@ -393,18 +386,11 @@ const authentication = {
   },
 
   reset(email, code, newPassword) {
-    console.log(
-      '{services-transport-auth} resetting password',
-      email,
-      code,
-      newPassword
-    );
     const data = JSON.stringify({
       code: code,
       username: email.toLowerCase(),
       password: newPassword,
     });
-    console.log('{services-transport-auth} data', data);
     return fetch(`${config.SERVICES.auth.url}/reset`, {
       method: 'POST',
       body: data,

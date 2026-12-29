@@ -245,7 +245,6 @@ const Tripbot = observer(({ setSelectedTrip, setStep, stagedTrip }) => {
     if (!hasSelectedPlan) return;
     console.log('[tripbot] has selected plan');
     console.log({ hasSelectedPlan });
-    console.log({ stagedTrip });
     if (!stagedTrip?.request?.destination) {
       console.log('[tripbot] Trip has no destination!');
       setErrors(e => e + 1);

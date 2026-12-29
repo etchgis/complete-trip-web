@@ -207,15 +207,9 @@ export const validateMobilityRequest = (req: Partial<MobilityAssistantRequest>):
  * Helper to build user context from user object
  */
 export const buildUserContext = (user: User): UserContext => {
-  // Log to debug what we're receiving
-  console.log('[buildUserContext] User object:', JSON.stringify(user, null, 2));
-  
   const profile = user?.profile;
   const prefs = profile?.preferences;
   
-  // Log the extracted values
-  console.log('[buildUserContext] Profile:', profile);
-  console.log('[buildUserContext] Preferences:', prefs);
   console.log('[buildUserContext] Transport modes from prefs:', prefs?.modes);
   
   const context = {

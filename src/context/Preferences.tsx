@@ -100,7 +100,6 @@ class Preferences implements PreferencesType {
       ...profile,
       preferences: this.getAll(),
     };
-    console.log('{preferences.updateProfile}', update);
     this.rootStore.authentication.updateUserProfile(update);
   };
 
